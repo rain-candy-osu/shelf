@@ -31,5 +31,5 @@ password or confirmation.
 
 With `--cli` on Linux the questions are asked in the terminal; on Windows, use the window for them.
 
-**Windows and macOS are untested.** If the driver step fails on Windows, [Zadig](https://zadig.akeo.ie) can
+If the driver step fails on Windows, [Zadig](https://zadig.akeo.ie) can
 install WinUSB for device 057E:3000 while Shelf is on its Librarian screen.
