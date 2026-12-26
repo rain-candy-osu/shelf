@@ -128,8 +128,10 @@ int main(int argc, char** argv) {
     assert(paste("t_ops/a/sub/f", "t_ops/b/", true).empty());
     assert(!system("test -f t_ops/b/f && test ! -e t_ops/a/sub/f && rm -rf t_ops"));
 
-    assert(progressText(50, 100, 0).find("50%") != std::string::npos);
-    assert(progressText(1 << 20, 3 << 20, 1).find("0:02 left") != std::string::npos);
+    assert(progressText(50, 100, 0, 0).find("50%") != std::string::npos);
+    std::string line = progressText(1 << 20, 3 << 20, 1, 2.5 * (1 << 20));
+    assert(line.find("00:02") != std::string::npos && line.find("cur. 2.50") != std::string::npos);
+    assert(progressText(3 << 20, 0, 1, 0) == "3.0 MB");
     assert(!system("rm -rf t_c && mkdir -p t_c/a t_c/b && head -c 300000 /dev/urandom > t_c/a/f"));
     assert(treeSize("t_c/a") == 300000);
     copyTick = [](size_t) { return false; };

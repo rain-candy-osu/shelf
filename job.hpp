@@ -3,12 +3,26 @@
 #include <vector>
 // Progress screen and hold-B-to-cancel for long work on the main thread.
 
-static struct { std::string title; u64 done, total, start, drawn, held; bool cancelled; PadState pad; } job;
+static struct { std::string title; u64 done, total, start, drawn, drawnDone, held; bool cancelled; PadState pad; } job;
+
+// The progress line and white bar at the bottom of the screen.
+static void drawProgress(u64 done, u64 total, double seconds, double current) {
+    at(41, 3); printf("%s", progressText(done, total, seconds, current).c_str());
+    if (!total) return;
+    int filled = done >= total ? 40 : (int)(40.0 * done / total);
+    at(42, 3); printf("[\x1b[47m%*s%s%*s]", filled, "", NORMAL, 40 - filled, "");
+}
+
+// Green for what worked, red for what did not.
+static void printResult(const std::string& line, int width) {
+    bool ok = line.size() >= 10 && line.compare(line.size() - 10, 10, "Installed.") == 0;
+    printf("%s%.*s%s", ok ? "\x1b[32;1m" : "\x1b[31;1m", width, line.c_str(), NORMAL);
+}
 
 static void jobStart(const std::string& title, u64 total) {
     job.title = title;
     job.total = total;
-    job.done = job.drawn = job.held = 0;
+    job.done = job.drawn = job.drawnDone = job.held = 0;
     job.start = armGetSystemTick();
     job.cancelled = false;
     padInitializeDefault(&job.pad);
@@ -34,12 +48,12 @@ static bool jobTick(size_t bytes) {
         return false;
     }
     if (!job.drawn || secondsSince(job.drawn) >= 0.25) {
+        double current = job.drawn ? (job.done - job.drawnDone) / secondsSince(job.drawn) : 0;
         job.drawn = armGetSystemTick();
-        frame(job.title);
-        at(7, 4);  printf("%s", progressText(job.done, job.total, secondsSince(job.start)).c_str());
-        at(9, 4);  printf("%s of %s", formatSize(job.done).c_str(), formatSize(job.total).c_str());
-        at(11, 4); printf("Do not close the app or remove the SD card.");
-        at(42, 4); printf("Hold B to cancel");
+        job.drawnDone = job.done;
+        frame(job.title + " (hold B to cancel)");
+        at(7, 4); printf("Do not close the app or remove the SD card.");
+        drawProgress(job.done, job.total, secondsSince(job.start), current);
         consoleUpdate(NULL);
     }
     return true;

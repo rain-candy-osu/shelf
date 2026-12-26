@@ -113,7 +113,7 @@ struct BisStorage final : SdStorage {
 // Written by the libhaze thread, read by the screen.
 static Mutex usbLock;
 static std::deque<std::string> usbLog;
-static std::string usbProgress;
+static u64 usbDone, usbTotal, usbStart;  // the transfer under way, if usbTotal is set
 static std::deque<std::string> usbInbox;  // finished uploads waiting to be installed
 static const char INBOX[] = "/shelf/inbox/";
 
@@ -128,19 +128,20 @@ static void usbEvent(const haze::CallbackData* e) {
     switch (e->type) {
         case haze::CallbackType_OpenSession:  line = "Computer connected"; break;
         case haze::CallbackType_CloseSession: line = "Computer disconnected"; break;
-        case haze::CallbackType_WriteBegin:   line = std::string("Receiving ") + e->file.filename; break;
-        case haze::CallbackType_ReadBegin:    line = std::string("Sending ") + e->file.filename; break;
+        case haze::CallbackType_WriteBegin:   line = std::string("Receiving ") + e->file.filename; usbStart = armGetSystemTick(); break;
+        case haze::CallbackType_ReadBegin:    line = std::string("Sending ") + e->file.filename; usbStart = armGetSystemTick(); break;
         case haze::CallbackType_DeleteFile:
         case haze::CallbackType_DeleteFolder: line = std::string("Deleted ") + e->file.filename; break;
         case haze::CallbackType_WriteProgress:
         case haze::CallbackType_ReadProgress:
-            usbProgress = formatSize(e->progress.offset) + " of " + formatSize(e->progress.size);
+            usbDone = e->progress.offset;
+            usbTotal = e->progress.size;
             break;
         case haze::CallbackType_WriteEnd:
             if (settings[USB_INBOX].value && isPackage(e->file.filename)) usbInbox.push_back(e->file.filename);
-            usbProgress.clear();
+            usbTotal = 0;
             break;
-        case haze::CallbackType_ReadEnd:      usbProgress.clear(); break;
+        case haze::CallbackType_ReadEnd:      usbTotal = 0; break;
         default: break;
     }
     if (!line.empty()) {
@@ -153,7 +154,7 @@ static void usbEvent(const haze::CallbackData* e) {
 // Returns false when the user asked to quit the app.
 static bool runUsb(PadState& pad) {
     usbLog.clear();
-    usbProgress.clear();
+    usbTotal = 0;
     usbInbox.clear();
     mkdir("sdmc:/shelf", 0777);
     mkdir("sdmc:/shelf/inbox", 0777);
@@ -196,6 +197,8 @@ static bool runUsb(PadState& pad) {
     appletSetMediaPlaybackState(true);  // no auto-sleep during transfers
 
     bool quit = false;
+    u64 seenDone = 0, seenTick = armGetSystemTick();  // for the current speed
+    double current = 0;
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
@@ -234,16 +237,27 @@ static bool runUsb(PadState& pad) {
         while (usbLog.size() > 28) usbLog.pop_front();
         mutexUnlock(&usbLock);
 
-        frame("USB file transfer");
+        frame("MTP Responder (press B to stop)");
         at(7, 4); printf("%s", started ? "Ready. Connect the console to your computer with USB."
                                        : "Could not start USB transfer.");
         mutexLock(&usbLock);
         at(8, 4); if (settings[USB_INBOX].value) printf("To install, copy a package into shelf/inbox on the SD card.");
         int row = 10;
-        for (const auto& l : usbLog) { at(row++, 4); printf("%.74s", l.c_str()); }
-        at(40, 4); printf("%s", usbProgress.c_str());
+        for (const auto& l : usbLog) {
+            at(row++, 4);
+            if (l.find(": ") == std::string::npos) printf("%.74s", l.c_str());
+            else printResult(l, 74);
+        }
+        if (usbTotal) {
+            if (secondsSince(seenTick) >= 0.5) {
+                current = usbDone >= seenDone ? (usbDone - seenDone) / secondsSince(seenTick) : 0;
+                seenDone = usbDone;
+                seenTick = armGetSystemTick();
+            }
+            drawProgress(usbDone, usbTotal, secondsSince(usbStart), current);
+        }
         mutexUnlock(&usbLock);
-        at(42, 4); printf("B - stop and go back, (+) - exit");
+        at(43, 4); printf("(+) - exit");
         consoleUpdate(NULL);
     }
 

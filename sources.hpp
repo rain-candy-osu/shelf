@@ -57,7 +57,7 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
 
         frame(title);
         if (!results.empty()) {
-            for (size_t i = 0; i < results.size() && i < ROWS; i++) { at(7 + i, 3); printf("%.76s", results[i].c_str()); }
+            for (size_t i = 0; i < results.size() && i < ROWS; i++) { at(7 + i, 3); printResult(results[i], 76); }
             at(42, 4); printf("B - back to the list");
         } else {
             int rows = ROWS - 3, top = sel / rows * rows;

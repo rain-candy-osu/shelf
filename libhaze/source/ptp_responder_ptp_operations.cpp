@@ -339,10 +339,10 @@ namespace haze {
                 R_TRY(Fs(obj).ReadFile(std::addressof(file), off, data, size, FsReadOption_None, bytes_read));
                 R_SUCCEED();
             },
-            [this, &db](const void* data, s64 off, s64 size) -> Result {
+            [this, &db, &file_size](const void* data, s64 off, s64 size) -> Result {
                 /* Write to output. */
                 R_TRY(db.AddBuffer((const u8*)data, size));
-                WriteCallbackProgress(CallbackType_ReadProgress, off, size);
+                WriteCallbackProgress(CallbackType_ReadProgress, off + size, file_size);
                 R_SUCCEED();
             }, mode
         ));
@@ -522,10 +522,10 @@ namespace haze {
 
                 R_RETURN(read_res);
             },
-            [this, &file, &obj, &offset](const void* data, s64 off, s64 size) -> Result {
+            [this, &file, &obj, &offset, &file_size](const void* data, s64 off, s64 size) -> Result {
                 /* Write to the file. */
                 R_TRY(Fs(obj).WriteFile(std::addressof(file), off, data, size, 0));
-                WriteCallbackProgress(CallbackType_WriteProgress, off, size);
+                WriteCallbackProgress(CallbackType_WriteProgress, off + size, file_size);
                 offset += size;
                 R_SUCCEED();
             }, mode

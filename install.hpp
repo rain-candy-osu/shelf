@@ -437,7 +437,7 @@ static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths)
         for (int i = top; i < count && i < top + 16; i++) {
             const std::string& path = done ? results[i].first : paths[i];
             at(7 + (i - top) * 2, 4); printf("%.74s", path.substr(path.rfind('/') + 1).c_str());
-            if (done) { at(8 + (i - top) * 2, 6); printf("%.72s", results[i].second.c_str()); }
+            if (done) { at(8 + (i - top) * 2, 6); printResult(results[i].second, 72); }
         }
         if (!done) pickTarget(k, 39);
         at(42, 4); printf(done ? "B - back, up / down - scroll" : "X - install all, left / right - destination, B - cancel");
@@ -466,7 +466,7 @@ static bool runInstall(PadState& pad, const std::string& path) {
         }
         frame("Install");
         at(7, 4); printf("%.74s", path.c_str());
-        if (done) { at(9, 4); printf("%.74s", status.c_str()); }
+        if (done) { at(9, 4); printResult(status, 74); }
         else pickTarget(k, 9);
         at(42, 4); printf(done ? "B - back, (+) - exit" : "X - install, left / right - destination, B - cancel");
         consoleUpdate(NULL);

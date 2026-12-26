@@ -1,10 +1,10 @@
 #pragma once
 // Installed titles: list and details. Included by main.cpp after frame() and row().
 
-struct Part { std::string label, where; u32 version; long long size; u64 id; u8 type; };
+struct Part { std::string label, where; u32 version; long long size; u64 id; u8 type; std::string content; };
 struct Title {
     u64 id;
-    std::string name, publisher, version, where;
+    std::string name, publisher, version, where, languages;
     long long size = 0;
     std::vector<Part> parts;
 };
@@ -39,7 +39,8 @@ static void drawIcon(int left, int top) {
         }
 }
 
-static long long partSize(const NsApplicationContentMetaStatus& s) {
+// content gets the first half of the program (or data) content id.
+static long long partSize(const NsApplicationContentMetaStatus& s, std::string& content) {
     NcmContentMetaDatabase db;
     if (R_FAILED(ncmOpenContentMetaDatabase(&db, (NcmStorageId)s.storageID))) return 0;
     NcmContentMetaKey key;
@@ -52,12 +53,26 @@ static long long partSize(const NsApplicationContentMetaStatus& s) {
                 u64 size = 0;
                 ncmContentInfoSizeToU64(&info[i], &size);
                 total += size;
+                if (info[i].content_type == NcmContentType_Program || (content.empty() && info[i].content_type == NcmContentType_Data)) {
+                    char hex[17];
+                    for (int b = 0; b < 8; b++) snprintf(hex + b * 2, 3, "%02X", info[i].content_id.c[b]);
+                    content = hex;
+                }
             }
             start += n;
         }
     }
     ncmContentMetaDatabaseClose(&db);
     return total;
+}
+
+// The languages in the order of the NACP's flag bits, each listed once.
+static std::string languageList(u32 flags) {
+    static const char* const CODES[] = {"EN", "EN", "JA", "FR", "DE", "ES", "ES", "IT", "NL", "FR", "PT", "RU", "KO", "ZH", "ZH", "PT"};
+    std::string out;
+    for (int i = 0; i < 16; i++)
+        if ((flags >> i & 1) && out.find(CODES[i]) == std::string::npos) out += (out.empty() ? "" : ",") + std::string(CODES[i]);
+    return out;
 }
 
 static Title readTitle(u64 id) {
@@ -71,6 +86,7 @@ static Title readTitle(u64 id) {
     NacpLanguageEntry* lang = nullptr;
     if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &control, sizeof control, &got))) {
         t.version.assign(control.nacp.display_version, strnlen(control.nacp.display_version, sizeof control.nacp.display_version));
+        t.languages = languageList(control.nacp.supported_language_flag);
         // Handles the compressed title names of firmware 21+.
         if (R_SUCCEEDED(nsGetApplicationDesiredLanguage(&control.nacp, &lang)) && lang) {
             t.name = lang->name;
@@ -90,8 +106,9 @@ static Title readTitle(u64 id) {
         std::string where = m.storageID == NcmStorageId_SdCard ? "SD"
                           : m.storageID == NcmStorageId_BuiltInUser ? "NAND"
                           : m.storageID == NcmStorageId_GameCard ? "Card" : "?";
-        long long size = partSize(m);
-        t.parts.push_back({label, where, m.version, size, m.application_id, m.meta_type});
+        std::string content;
+        long long size = partSize(m, content);
+        t.parts.push_back({label, where, m.version, size, m.application_id, m.meta_type, content});
         t.size += size;
         if (t.where.empty()) t.where = where;
         else if (t.where != where) t.where = "Mixed";
@@ -221,21 +238,27 @@ static bool runApps(PadState& pad) {
         if (detail) {
             const Title& t = titles[sel];
             frame(t.name);
-            at(7, 4);  printf("Publisher  %.44s", t.publisher.c_str());
-            at(8, 4);  printf("Version    %.44s", t.version.c_str());
-            at(9, 4);  printf("Title ID   %016lX", t.id);
-            at(10, 4); printf("Total      %s", formatSize(t.size).c_str());
-            at(11, 4); printf("Played     %.44s", played.c_str());
-            at(24, 4); printf("Installed parts");
+            char id[17];
+            snprintf(id, sizeof id, "%016lX", t.id);
+            const std::pair<const char*, std::string> fields[] = {
+                {"TitleId", id}, {"Name", t.name}, {"Author", t.publisher}, {"Version", t.version},
+                {"Language", t.languages}, {"Played", played}, {"Total size", formatSize(t.size)}, {"Stored on", t.where}};
+            int line = 7;
+            for (const auto& f : fields) { at(line++, 37); printf("%-10s : %.31s", f.first, f.second.c_str()); }
+            std::string rule(78, '\xc4');
+            at(24, 2); printf("%s", rule.c_str());
+            at(24, 6); printf(" Content records ");
             int top = scroll / 13 * 13;
             for (int i = top; i < (int)t.parts.size() && i < top + 13; i++) {
                 const Part& p = t.parts[i];
-                row(26 + i - top, p.label + "  (" + p.where + ", v" + std::to_string(p.version) + ")",
-                    formatSize(p.size), i == scroll);
+                char left[96];
+                snprintf(left, sizeof left, "[ %-4s ] %-11s \xb3 %-16s \xb3 Version %u [v%u]", p.where.c_str(),
+                         p.label == "Base game" ? "Application" : p.label.c_str(), p.content.c_str(), p.version >> 16, p.version);
+                row(26 + i - top, left, formatSize(p.size), i == scroll);
             }
             at(42, 4); printf("A - actions, Y - check, L - move, X - delete, B - back");
             at(40, 4); printf("%s", status.c_str());
-            if (hasIcon) drawIcon(976, 96);
+            if (hasIcon && !confirm) drawIcon(24, 96);
         } else {
             frame("Installed titles: " + std::to_string(count) + (bySize ? ", largest first" : ", A to Z"));
             int top = sel / ROWS * ROWS;

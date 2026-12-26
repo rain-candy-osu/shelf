@@ -22,17 +22,24 @@ inline std::string formatSize(long long bytes) {
     return buf;
 }
 
-inline std::string progressText(long long done, long long total, double seconds) {
-    int percent = total > 0 ? (int)(100.0 * done / total) : 0;
-    if (percent > 100) percent = 100;
-    std::string out = "[" + std::string(percent / 4, '#') + std::string(25 - percent / 4, '-') + "] "
-                    + std::to_string(percent) + "%";
-    if (seconds < 1 || done <= 0) return out;
-    double speed = done / seconds;
-    long long left = total > done ? (long long)((total - done) / speed) : 0;
-    char time[32];
-    snprintf(time, sizeof time, "%lld:%02lld left", left / 60, left % 60);
-    return out + "  " + formatSize((long long)speed) + "/s  " + time;
+// DBI's progress line, in its colours: "12.5/158.0 MB, 8%, avg. 15.0 (cur. 15.35) MB/sec, 00:04 sec".
+// current is in bytes a second. A total of 0 means it is not known.
+inline std::string progressText(long long done, long long total, double seconds, double current) {
+    constexpr double MB = 1 << 20;
+    char text[200];
+    if (total <= 0) {
+        snprintf(text, sizeof text, "%.1f MB", done / MB);
+        return text;
+    }
+    int percent = done >= total ? 100 : (int)(100.0 * done / total);
+    int n = snprintf(text, sizeof text, "\x1b[36;1m%.1f\x1b[37;1m/%.1f MB, \x1b[32;1m%d%%\x1b[37;1m", done / MB, total / MB, percent);
+    if (seconds >= 1 && done > 0) {
+        double speed = done / seconds;
+        long long left = total > done ? (long long)((total - done) / speed) : 0;
+        snprintf(text + n, sizeof text - n, ", \x1b[33;1mavg. %.1f (cur. %.2f)\x1b[37;1m MB/sec, \x1b[35;1m%02lld:%02lld\x1b[37;1m sec",
+                 speed / MB, current / MB, left / 60, left % 60);
+    }
+    return text;
 }
 
 inline bool hasExt(const std::string& name, const char* ext) {
