@@ -80,29 +80,38 @@ static void waitScreen(const std::string& title, const std::string& line) {
 }
 
 // Returns false when the user asked to quit the app.
+// Moves exactly n bytes over USB. Unlike usbCommsRead/Write, B gives up on a computer that has gone quiet.
+static bool usbMove(PadState& pad, bool write, u8* data, size_t n, bool& dead) {
+    alignas(0x1000) static u8 buf[0x100000];
+    Event* done = write ? usbCommsGetWriteCompletionEvent(0) : usbCommsGetReadCompletionEvent(0);
+    while (n && !dead) {
+        u32 part = std::min(n, sizeof buf), urb = 0, moved = 0;
+        if (write) memcpy(buf, data, part);
+        if (R_FAILED(write ? usbCommsWriteAsync(buf, part, &urb, 0) : usbCommsReadAsync(buf, part, &urb, 0))) return false;
+        // Buttons are only looked at after a second of silence, so a running install keeps its own.
+        for (int waited = 0; R_FAILED(eventWait(done, 100'000'000)); waited++) {
+            if (waited < 10) continue;
+            padUpdate(&pad);
+            if (!appletMainLoop() || (padGetButtonsDown(&pad) & (HidNpadButton_B | HidNpadButton_Plus))) {
+                dead = true;  // usbCommsExit cancels what is still pending
+                return false;
+            }
+        }
+        eventClear(done);
+        if (R_FAILED(write ? usbCommsGetWriteResult(urb, &moved, 0) : usbCommsGetReadResult(urb, &moved, 0)) || !moved) return false;
+        if (!write) memcpy(data, buf, moved);
+        data += moved, n -= moved;
+    }
+    return !dead;
+}
+
 static bool runBackend(PadState& pad) {
     if (R_FAILED(usbCommsInitialize())) return true;
     usbCommsSetErrorHandling(false);
     Backend backend;
-    backend.send = [](const void* data, size_t n) {
-        static u8 buf[0x1000];
-        for (const u8* p = (const u8*)data; n;) {
-            size_t part = std::min(n, sizeof buf);
-            memcpy(buf, p, part);
-            if (usbCommsWrite(buf, part) != part) return false;
-            p += part, n -= part;
-        }
-        return true;
-    };
-    backend.receive = [](void* out, size_t n) {
-        u8* p = (u8*)out;
-        while (n) {
-            size_t got = usbCommsRead(p, std::min<size_t>(n, 0x100000));
-            if (!got) return false;
-            p += got, n -= got;
-        }
-        return true;
-    };
+    bool dead = false;  // a transfer was given up, so the connection is unusable
+    backend.send = [&](const void* data, size_t n) { return usbMove(pad, true, (u8*)data, n, dead); };
+    backend.receive = [&](void* out, size_t n) { return usbMove(pad, false, (u8*)out, n, dead); };
 
     // Wait for the cable, so B still works while nothing is connected.
     bool connected = false, quit = false;
@@ -130,6 +139,8 @@ static bool runBackend(PadState& pad) {
                 });
             });
             backend.exit();
+        } else if (!dead) {
+            showNotice(pad, "The computer did not answer.", "Start shelfbackend and try again.");
         }
     }
     usbCommsExit();
