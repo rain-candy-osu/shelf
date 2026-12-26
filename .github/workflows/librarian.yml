@@ -31,3 +31,24 @@ jobs:
         with:
           name: librarian-windows
           path: librarian/target/release/librarian.exe
+
+  linux:
+    # An older Ubuntu, so the program also runs on older distributions.
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: librarian
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - name: Test
+        run: cargo test --release --locked -- --skip serves_shelf --skip shelf_reads_over_http_and_ftp
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        run: tar czf ../librarian-linux-x86_64.tar.gz -C target/release librarian -C ../.. 70-librarian.rules -C .. LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: librarian-linux
+          path: librarian-linux-x86_64.tar.gz

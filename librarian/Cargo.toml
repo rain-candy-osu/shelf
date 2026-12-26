@@ -3,7 +3,7 @@ name = "librarian"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-2.0-only"
-description = "Sends Switch packages from a computer to Shelf (or DBI) over USB, HTTP or FTP"
+description = "Sends Switch packages from a computer to Shelf over USB, HTTP or FTP"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
