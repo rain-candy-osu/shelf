@@ -1,0 +1,118 @@
+#pragma once
+// Plain POSIX folder copy, so it can be tested on a PC.
+#include <dirent.h>
+#include <unistd.h>
+#include <vector>
+#include <sys/stat.h>
+#include <cerrno>
+#include <cstdio>
+#include <strings.h>
+#include <string>
+
+// Makes a string usable as a FAT folder name.
+inline std::string safeName(std::string s) {
+    for (char& c : s)
+        if ((unsigned char)c < 32 || std::string("\\/:*?\"<>|").find(c) != std::string::npos) c = '_';
+    if (s.size() > 80) {
+        size_t n = 80;
+        while (n && (s[n] & 0xC0) == 0x80) n--;  // do not split a UTF-8 character
+        s.resize(n);
+    }
+    while (!s.empty() && (s.back() == '.' || s.back() == ' ')) s.pop_back();
+    return s.empty() ? "unnamed" : s;
+}
+
+// Set to watch a copy. It is given each chunk size and returns false to stop.
+inline bool (*copyTick)(size_t) = nullptr;
+
+inline bool copyFile(const std::string& src, const std::string& dst) {
+    FILE* in = fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = fopen(dst.c_str(), "wb");
+    if (!out) { fclose(in); return false; }
+    static char buf[64 * 1024];
+    size_t n;
+    bool ok = true;
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, n, out) == n && (!copyTick || copyTick(n));
+    ok = ok && !ferror(in);
+    fclose(in);
+    return fclose(out) == 0 && ok;
+}
+
+// Copies the contents of src into the existing folder dst. Both end in '/'. Stops at the first error.
+inline bool copyTree(const std::string& src, const std::string& dst) {
+    DIR* d = opendir(src.c_str());
+    if (!d) return false;
+    bool ok = true;
+    while (ok) {
+        errno = 0;
+        dirent* e = readdir(d);
+        if (!e) { ok = errno == 0; break; }
+        std::string name = e->d_name;
+        if (name == "." || name == "..") continue;
+        struct stat st;
+        if (stat((src + name).c_str(), &st)) ok = false;
+        else if (S_ISDIR(st.st_mode))
+            ok = mkdir((dst + name).c_str(), 0777) == 0 && copyTree(src + name + "/", dst + name + "/");
+        else ok = copyFile(src + name, dst + name);
+    }
+    closedir(d);
+    return ok;
+}
+
+inline long long treeSize(const std::string& path) {
+    struct stat st;
+    if (stat(path.c_str(), &st)) return 0;
+    if (!S_ISDIR(st.st_mode)) return st.st_size;
+    long long total = 0;
+    if (DIR* d = opendir(path.c_str())) {
+        while (dirent* e = readdir(d)) {
+            std::string name = e->d_name;
+            if (name != "." && name != "..") total += treeSize(path + "/" + name);
+        }
+        closedir(d);
+    }
+    return total;
+}
+
+// Deletes everything inside dir (ends in '/'), keeping dir itself.
+inline bool removeContents(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return false;
+    std::vector<std::string> names;  // read all first: do not delete while iterating
+    errno = 0;
+    while (dirent* e = readdir(d)) {
+        std::string name = e->d_name;
+        if (name != "." && name != "..") names.push_back(name);
+    }
+    bool ok = errno == 0;
+    closedir(d);
+    for (const auto& name : names) {
+        std::string path = dir + name;
+        struct stat st;
+        if (!ok || stat(path.c_str(), &st)) return false;
+        if (S_ISDIR(st.st_mode)) ok = removeContents(path + "/") && rmdir(path.c_str()) == 0;
+        else ok = unlink(path.c_str()) == 0;
+    }
+    return ok;
+}
+
+// Copies or moves a file or folder into dir (ends in '/'). Never overwrites. Returns an error or "".
+inline std::string paste(const std::string& src, const std::string& dir, bool move) {
+    struct stat st, other;
+    if (stat(src.c_str(), &st)) return "The source no longer exists.";
+    bool folder = S_ISDIR(st.st_mode);
+    std::string inside = src + "/", dst = dir + src.substr(src.rfind('/') + 1);
+    if (folder && !strncasecmp(dir.c_str(), inside.c_str(), inside.size())) return "A folder cannot go inside itself.";
+    if (!stat(dst.c_str(), &other)) return "Something with that name is already there.";
+    if (move) return rename(src.c_str(), dst.c_str()) ? "Move failed." : "";
+
+    // Copy under a temporary name, so a half-finished copy is never mistaken for a whole one.
+    std::string partial = dst + ".partial";
+    if (!stat(partial.c_str(), &other)) return "Remove the old .partial item first.";
+    bool ok = folder ? mkdir(partial.c_str(), 0777) == 0 && copyTree(inside, partial + "/") : copyFile(src, partial);
+    if (ok && !rename(partial.c_str(), dst.c_str())) return "";
+    if (folder) { removeContents(partial + "/"); rmdir(partial.c_str()); }
+    else unlink(partial.c_str());
+    return "Copy failed. Check the free space.";
+}

@@ -1,0 +1,207 @@
+#pragma once
+// Save backup. Saves are mounted read-only. Included by main.cpp after apps.hpp.
+#include <ctime>
+#include "copy.hpp"
+
+struct Save { u64 id; AccountUid uid; std::string user, game; };
+
+static std::string userName(AccountUid uid) {
+    AccountProfile profile;
+    AccountProfileBase base = {};
+    if (R_FAILED(accountGetProfile(&profile, uid))) return "Unknown user";
+    Result rc = accountProfileGet(&profile, NULL, &base);
+    accountProfileClose(&profile);
+    if (R_FAILED(rc)) return "Unknown user";
+    return std::string(base.nickname, strnlen(base.nickname, sizeof base.nickname));
+}
+
+static std::string gameName(u64 id) {
+    u64 got = 0;
+    NacpLanguageEntry* lang = nullptr;
+    if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &control, sizeof control, &got))
+        && R_SUCCEEDED(nsGetApplicationDesiredLanguage(&control.nacp, &lang)) && lang)
+        return lang->name;
+    char hex[17];
+    snprintf(hex, sizeof hex, "%016lX", id);
+    return hex;
+}
+
+static std::string backupSave(const Save& s) {
+    if (R_FAILED(fsdevMountSaveDataReadOnly("save", s.id, s.uid)))
+        return "Could not open the save. Close the game and try again.";
+
+    char id[17], stamp[32];
+    snprintf(id, sizeof id, "%016lX", s.id);
+    time_t now = time(NULL);
+    strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", localtime(&now));
+
+    std::string dir = "sdmc:/shelf";
+    mkdir(dir.c_str(), 0777);
+    dir += "/saves";
+    mkdir(dir.c_str(), 0777);
+    dir += "/" + safeName(s.game) + " [" + id + "]";
+    mkdir(dir.c_str(), 0777);
+    dir += "/" + std::string(stamp) + " " + safeName(s.user);
+    std::string partial = dir + ".partial";
+
+    // Only a fully copied backup loses the .partial suffix.
+    bool ok = mkdir(partial.c_str(), 0777) == 0
+           && copyTree("save:/", partial + "/")
+           && rename(partial.c_str(), dir.c_str()) == 0;
+    std::string error = strerror(errno);
+    fsdevUnmountDevice("save");
+    return ok ? "Backed up to " + dir.substr(5) : "Backup FAILED (" + error + "). Do not rely on it.";
+}
+
+static const std::string SAVES_DIR = "sdmc:/shelf/saves/";
+
+static std::vector<std::string> folders(const std::string& path) {
+    std::vector<std::string> out;
+    if (DIR* d = opendir(path.c_str())) {
+        while (dirent* e = readdir(d))
+            if (e->d_type == DT_DIR && e->d_name[0] != '.') out.push_back(e->d_name);
+        closedir(d);
+    }
+    return out;
+}
+
+// Finished backups of one title, newest first, as paths relative to SAVES_DIR.
+static std::vector<std::string> findBackups(u64 id) {
+    char tag[20];
+    snprintf(tag, sizeof tag, "[%016lX]", id);
+    std::vector<std::string> out;
+    for (const auto& game : folders(SAVES_DIR)) {
+        if (game.size() < 18 || game.compare(game.size() - 18, 18, tag)) continue;
+        for (const auto& b : folders(SAVES_DIR + game))
+            if (b.size() < 8 || b.compare(b.size() - 8, 8, ".partial")) out.push_back(game + "/" + b);
+    }
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
+        return a.substr(a.find('/')) > b.substr(b.find('/'));  // names start with the date
+    });
+    return out;
+}
+
+// Shows the backups and asks for confirmation. Empty result means cancelled.
+static std::string pickBackup(PadState& pad, const Save& s) {
+    std::vector<std::string> list = findBackups(s.id);
+    int sel = 0, count = list.size();
+    bool confirm = false;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (confirm) {
+            if (k & HidNpadButton_X) return SAVES_DIR + list[sel] + "/";
+            if (k & HidNpadButton_B) confirm = false;
+        } else {
+            if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
+            int step = (k & HidNpadButton_AnyDown) ? 1 : (k & HidNpadButton_AnyUp) ? -1 : 0;
+            if (count && step) sel = (sel + step + count) % count;
+            if (count && (k & HidNpadButton_A)) confirm = true;
+        }
+        frame("Restore: " + s.game);
+        int top = sel / ROWS * ROWS;
+        for (int i = top; i < count && i < top + ROWS; i++)
+            row(7 + i - top, list[i].substr(list[i].find('/') + 1), "", i == sel);
+        if (!count) { at(7, 4); printf("No backups for this game yet."); }
+        at(42, 4); printf("A - restore, B - cancel");
+        if (confirm) {
+            const std::string lines[] = {"", "Overwrite the save of", s.user + "?", "",
+                                         "It is backed up first.", "", "X - overwrite    B - cancel", ""};
+            for (int i = 0; i < 8; i++) { at(18 + i, 20); printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout); }
+        }
+        consoleUpdate(NULL);
+    }
+    return "";
+}
+
+// Nothing reaches the save until the single commit at the end, so a failure leaves it as it was.
+// shortcut: a save bigger than its journal fails to restore, commit in chunks if users hit that.
+static std::string restoreSave(const Save& s, const std::string& from) {
+    DIR* d = opendir(from.c_str());
+    bool empty = !d || !readdir(d);
+    if (d) closedir(d);
+    if (empty) return "That backup is empty or unreadable. Nothing was changed.";
+
+    std::string safety = backupSave(s);
+    if (safety.rfind("Backed up", 0) != 0) return "Could not back up the current save. Nothing was changed.";
+
+    if (R_FAILED(fsdevMountSaveData("save", s.id, s.uid)))
+        return "Could not open the save. Close the game and try again.";
+    bool ok = removeContents("save:/") && copyTree(from, "save:/")
+           && R_SUCCEEDED(fsdevCommitDevice("save"));
+    std::string error = strerror(errno);
+    fsdevUnmountDevice("save");  // discards anything not committed
+    return ok ? "Restored. The previous save is in /shelf/saves/."
+              : "Restore FAILED (" + error + "). The save was not committed.";
+}
+
+// Account saves of every user. The account service must be open.
+static Result listSaves(std::vector<Save>& saves) {
+    FsSaveDataInfoReader reader;
+    Result rc = fsOpenSaveDataInfoReader(&reader, FsSaveDataSpaceId_User);
+    if (R_SUCCEEDED(rc)) {
+        FsSaveDataInfo info[32];
+        s64 n = 0;
+        while (R_SUCCEEDED(rc = fsSaveDataInfoReaderRead(&reader, info, 32, &n)) && n > 0)
+            for (int i = 0; i < n; i++)
+                if (info[i].save_data_type == FsSaveDataType_Account)
+                    saves.push_back({info[i].application_id, info[i].uid,
+                                     userName(info[i].uid), gameName(info[i].application_id)});
+        fsSaveDataInfoReaderClose(&reader);
+    }
+    return rc;
+}
+
+// Returns false when the user asked to quit the app.
+static bool runSaves(PadState& pad) {
+    frame("Save backup");
+    at(7, 4); printf("Looking for saves...");
+    consoleUpdate(NULL);
+
+    std::string status;
+    std::vector<Save> saves;
+    bool accounts = R_SUCCEEDED(accountInitialize(AccountServiceType_Application));
+    Result rc = listSaves(saves);
+    if (R_FAILED(rc)) status = "Could not read the full save list.";
+    std::sort(saves.begin(), saves.end(), [](const Save& a, const Save& b) {
+        return a.user != b.user ? a.user < b.user : a.game < b.game;
+    });
+
+    int sel = 0;
+    bool quit = false;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) { quit = true; break; }
+        if (k & HidNpadButton_B) break;
+        int count = saves.size();
+        int step = (k & HidNpadButton_AnyDown) ? 1 : (k & HidNpadButton_AnyUp) ? -1 : 0;
+        if (count && step) { sel = (sel + step + count) % count; status.clear(); }
+        bool start = count && (k & HidNpadButton_A);
+        if (start) status = "Backing up, do not close the app...";
+        std::string from;
+        if (count && (k & HidNpadButton_Y)) from = pickBackup(pad, saves[sel]);
+        if (!from.empty()) { start = true; status = "Restoring, do not close the app..."; }
+
+        for (int pass = 0; pass < (start ? 2 : 1); pass++) {
+            if (pass) {
+                appletLockExit();  // do not let HOME close the app mid-write
+                status = from.empty() ? backupSave(saves[sel]) : restoreSave(saves[sel], from);
+                appletUnlockExit();
+            }
+            frame("Save backup (" + std::to_string(count) + " found)");
+            int top = sel / ROWS * ROWS;
+            for (int i = top; i < count && i < top + ROWS; i++) {
+                char left[128];
+                snprintf(left, sizeof left, "%-12.12s  %.58s", saves[i].user.c_str(), saves[i].game.c_str());
+                row(7 + i - top, left, "", i == sel);
+            }
+            at(40, 4); printf("%.74s", status.c_str());
+            if (status.size() > 74) { at(41, 4); printf("%.74s", status.c_str() + 74); }
+            at(42, 4); printf("A - back up, Y - restore, B - back, (+) - exit");
+            consoleUpdate(NULL);
+        }
+    }
+    if (accounts) accountExit();
+    return !quit;
+}

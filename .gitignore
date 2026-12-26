@@ -1,0 +1,10 @@
+*.o
+*.d
+*.elf
+*.nro
+*.nacp
+*.lst
+*.map
+test_paths
+ftp_host
+__pycache__/

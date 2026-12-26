@@ -1,0 +1,145 @@
+#include <cassert>
+#include <cstdlib>
+#include <cstring>
+#include "copy.hpp"
+#include "paths.hpp"
+#include "config.hpp"
+#include "pfs0.hpp"
+#include "nspstream.hpp"
+#include "records.hpp"
+#include "ncz.hpp"
+static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
+int main() {
+    assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
+    assert(parentDir("sdmc:/switch/", "sdmc:/") == "sdmc:/");
+    assert(parentDir("sdmc:/switch/a b/", "sdmc:/") == "sdmc:/switch/");
+    assert(formatSize(0) == "0 B");
+    assert(formatSize(333824) == "326 KB");
+    assert(formatSize(3LL << 30) == "3.00 GB");
+    assert(safeName("a/b: c?. ") == "a_b_ c_");
+    assert(safeName("...") == "unnamed");
+
+    assert(!system("rm -rf t_tmp && mkdir -p t_tmp/src/sub/empty t_tmp/dst && head -c 200000 /dev/urandom > t_tmp/src/sub/big && : > t_tmp/src/zero"));
+    assert(copyTree("t_tmp/src/", "t_tmp/dst/"));
+    assert(!system("diff -r t_tmp/src t_tmp/dst"));
+    assert(!copyTree("t_tmp/missing/", "t_tmp/dst/"));
+    assert(removeContents("t_tmp/dst/"));
+    assert(!system("test -d t_tmp/dst && test -z \"$(ls -A t_tmp/dst)\""));
+    assert(!system("rm -rf t_tmp"));
+
+    // one 3-byte file called "a"
+    unsigned char nsp[] = {'P','F','S','0', 1,0,0,0, 2,0,0,0, 0,0,0,0,
+        0,0,0,0,0,0,0,0, 3,0,0,0,0,0,0,0, 0,0,0,0, 0,0,0,0, 'a',0, 'x','y','z'};
+    std::vector<PfsFile> files;
+    FILE* f = fmemopen(nsp, sizeof nsp, "rb");
+    assert(readPfs0(f, files) && files.size() == 1 && files[0].name == "a" && files[0].offset == 42);
+    fclose(f);
+    f = fmemopen(nsp, sizeof nsp - 1, "rb");  // truncated
+    assert(!readPfs0(f, files));
+    fclose(f);
+
+    Meta base{0x1000, 0, 0x80, 5}, up1{0x1800, 1, 0x81, 5}, up2{0x1800, 2, 0x81, 5}, dlc{0x2001, 0, 0x82, 4}, old;
+    std::vector<Meta> next;
+    assert(planRecords({}, base, next, old).empty() && next.size() == 1);
+    assert(!planRecords({}, up1, next, old).empty());                 // no base game
+    assert(!planRecords({base}, base, next, old).empty());            // already there
+    assert(planRecords({base, up1, dlc}, up2, next, old).empty());
+    assert(next.size() == 3 && old.version == 1 && next[1].id == dlc.id && next[2].version == 2);
+    assert(!planRecords({base, up2}, up1, next, old).empty());        // downgrade
+    up1.storage = 4;
+    assert(!planRecords({base, up1}, up2, next, old).empty());        // old update on NAND
+
+    std::vector<uint8_t> nca(0x4000 + 300000);
+    for (size_t j = 0; j < nca.size(); j++) nca[j] = j * 7 + j / 999;
+    std::vector<uint8_t> packed(nca.begin(), nca.begin() + 0x4000), body(ZSTD_compressBound(300000));
+    body.resize(ZSTD_compress(body.data(), body.size(), &nca[0x4000], 300000, 3));
+    uint64_t count = 1;
+    NczSection sec = {0x4100, 1000, 3, 0, {}, {}};
+    auto add = [&](const void* p, size_t n) { packed.insert(packed.end(), (const uint8_t*)p, (const uint8_t*)p + n); };
+    add("NCZSECTN", 8); add(&count, 8); add(&sec, sizeof sec); add(body.data(), body.size());
+    // Same NCA again in block mode: 16 KB blocks, one of them stored uncompressed.
+    std::vector<uint8_t> blocks(packed.begin(), packed.end() - body.size()), data;
+    std::vector<uint32_t> sizes;
+    for (size_t at = 0x4000; at < nca.size(); at += 0x4000) {
+        size_t len = nca.size() - at < 0x4000 ? nca.size() - at : 0x4000;
+        std::vector<uint8_t> c(ZSTD_compressBound(len));
+        size_t n = ZSTD_compress(c.data(), c.size(), &nca[at], len, 3);
+        if (at == 0x4000 || n >= len) c.assign(&nca[at], &nca[at] + len), n = len;
+        data.insert(data.end(), c.begin(), c.begin() + n);
+        sizes.push_back(n);
+    }
+    uint8_t info[4] = {2, 1, 0, 14};
+    uint32_t blockCount = sizes.size();
+    uint64_t unpacked = nca.size() - 0x4000;
+    auto put = [&](const void* p, size_t n) { blocks.insert(blocks.end(), (const uint8_t*)p, (const uint8_t*)p + n); };
+    put("NCZBLOCK", 8); put(info, 4); put(&blockCount, 4); put(&unpacked, 8); put(sizes.data(), sizes.size() * 4);
+    put(data.data(), data.size());
+
+    for (size_t j = 0x4100; j < 0x4100 + 1000; j++) nca[j] ^= 0xFF;  // what the "decryption" should give
+    auto unpack = [&](std::vector<uint8_t>& src) {
+        FILE* in = fmemopen(src.data(), src.size(), "rb");
+        Ncz ncz(flip);
+        std::vector<uint8_t> got, chunk(5000);
+        if (!ncz.open(in, 0, src.size()))
+            while (size_t n = ncz.read(chunk.data(), chunk.size())) got.insert(got.end(), chunk.begin(), chunk.begin() + n);
+        fclose(in);
+        return got;
+    };
+    assert(unpack(packed) == nca);
+    assert(unpack(blocks) == nca);
+    blocks.resize(blocks.size() - 100);  // truncated file
+    assert(unpack(blocks).size() < nca.size());
+
+    assert(!system("rm -rf t_ops && mkdir -p t_ops/a/sub t_ops/b && echo hi > t_ops/a/sub/f"));
+    assert(paste("t_ops/a", "t_ops/b/", false).empty());
+    assert(!system("diff -r t_ops/a t_ops/b/a"));
+    assert(!paste("t_ops/a", "t_ops/b/", false).empty());       // never overwrites
+    assert(!paste("t_ops/a", "t_ops/a/sub/", false).empty());   // not into itself
+    assert(paste("t_ops/a/sub/f", "t_ops/b/", true).empty());
+    assert(!system("test -f t_ops/b/f && test ! -e t_ops/a/sub/f && rm -rf t_ops"));
+
+    assert(progressText(50, 100, 0).find("50%") != std::string::npos);
+    assert(progressText(1 << 20, 3 << 20, 1).find("0:02 left") != std::string::npos);
+    assert(!system("rm -rf t_c && mkdir -p t_c/a t_c/b && head -c 300000 /dev/urandom > t_c/a/f"));
+    assert(treeSize("t_c/a") == 300000);
+    copyTick = [](size_t) { return false; };
+    assert(!paste("t_c/a", "t_c/b/", false).empty());
+    copyTick = nullptr;
+    assert(!system("test -z \"$(ls -A t_c/b)\" && rm -rf t_c"));  // cancel leaves nothing behind
+
+    settings[LOOK_COLOR].value = 2; ftpPassword = "se=cret1";
+    assert(saveConfig("t_cfg"));
+    settings[LOOK_COLOR].value = 0; ftpPassword.clear();
+    loadConfig("t_cfg");
+    assert(settings[LOOK_COLOR].value == 2 && ftpPassword == "se=cret1");
+    assert(!system("printf 'color=99\nsort=x\njunk\n' > t_cfg"));
+    loadConfig("t_cfg");
+    assert(settings[LOOK_COLOR].value == 2 && settings[LOOK_SORT].value == 0);  // bad values ignored
+    remove("t_cfg");
+
+    bool haveBase = false;
+    auto results = runQueue({"update", "base"}, [&](const std::string& n) -> std::string {
+        if (n == "base") haveBase = true;
+        return haveBase ? "Installed." : "Install the base game first.";
+    });
+    assert(results.size() == 2 && results[1].first == "update" && results[1].second == "Installed.");
+    assert(runQueue({"a", "b"}, [](const std::string&) { return std::string("Cancelled."); }).size() == 1);
+    assert(runQueue({"dlc"}, [](const std::string&) { return std::string("Install the base game first."); }).size() == 1);
+
+    // two files, "a" = "xy" at 0 and "b" = "z" at 3 (one byte of padding)
+    std::vector<uint8_t> pkg = {'P','F','S','0', 2,0,0,0, 4,0,0,0, 0,0,0,0};
+    auto word = [&](uint64_t v, int n) { while (n--) pkg.push_back(v), v >>= 8; };
+    word(3, 8); word(1, 8); word(2, 4); word(0, 4);
+    word(0, 8); word(2, 8); word(0, 4); word(0, 4);
+    for (char c : {'a', '\0', 'b', '\0', 'x', 'y', '_', 'z'}) pkg.push_back(c);
+    for (size_t step : {1, 7, 1000}) {
+        NspStream s;
+        std::string got;
+        s.onTable = [](const std::vector<PfsFile>& fs) { return fs.size() == 2; };
+        s.onData = [&](const PfsFile& file, uint64_t, const uint8_t* d, size_t n) { got += file.name + std::string((const char*)d, n) + ";"; return true; };
+        for (size_t p = 0; p < pkg.size(); p += step) assert(s.feed(&pkg[p], std::min(step, pkg.size() - p)));
+        assert(s.done() && got == (step == 1 ? "ax;ay;bz;" : "axy;bz;"));
+    }
+    NspStream bad;
+    assert(!bad.feed((const uint8_t*)"this is not a package", 21));
+}

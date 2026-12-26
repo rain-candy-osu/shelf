@@ -1,0 +1,31 @@
+ifeq ($(strip $(DEVKITPRO)),)
+$(error DEVKITPRO is not set)
+endif
+include $(DEVKITPRO)/libnx/switch_rules
+
+ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+CXXFLAGS := -O2 -Wall -std=gnu++20 -fno-exceptions -fno-rtti $(ARCH) -D__SWITCH__ -I$(LIBNX)/include -Ilibhaze/include -I$(PORTLIBS)/include
+LDFLAGS  := -specs=$(DEVKITPRO)/libnx/switch.specs $(ARCH)
+LD       := $(CXX)
+LIBPATHS := -L$(PORTLIBS)/lib -L$(LIBNX)/lib
+LIBS     := -lzstd -lnx
+OFILES   := main.o $(patsubst %.cpp,%.o,$(wildcard libhaze/source/*.cpp))
+DEPSDIR  := .
+
+APP_TITLE   := Shelf
+APP_AUTHOR  := Shelf contributors
+APP_VERSION := 0.26
+NROFLAGS    := --icon=icon.jpg --nacp=shelf.nacp
+
+all: shelf.nro
+shelf.nro: shelf.elf shelf.nacp icon.jpg
+shelf.nacp: Makefile
+shelf.elf: $(OFILES)
+main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp
+
+test:
+	g++ -std=c++17 test.cpp -o test_paths -lzstd && ./test_paths
+	g++ -std=c++17 -pthread ftp_host.cpp -o ftp_host && python3 test_ftp.py
+
+clean:
+	rm -f libhaze/source/*.o libhaze/source/*.d *.o *.d *.elf *.nro *.nacp test_paths

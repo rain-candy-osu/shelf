@@ -1,0 +1,54 @@
+#pragma once
+// FTP screen. The server only runs while this screen is open. Included by main.cpp after frame().
+#include "ftp.hpp"
+
+// Returns false when the user asked to quit the app.
+static bool runFtp(PadState& pad) {
+    SocketInitConfig cfg = *socketGetDefaultInitConfig();
+    cfg.num_bsd_sessions = 12;  // one per thread that can be inside a socket call
+    bool net = R_SUCCEEDED(socketInitialize(&cfg));
+    bool nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
+
+    char password[256];
+    snprintf(password, sizeof password, "%06u", (unsigned)(randomGet64() % 1000000));  // new each time
+    if (settings[FTP_FIXED].value && ftpPassword.size() >= 6) snprintf(password, sizeof password, "%s", ftpPassword.c_str());
+    int port = atoi(settings[FTP_PORT].choices[settings[FTP_PORT].value]);
+    FtpServer server;
+    mkdir("sdmc:/shelf", 0777);
+    server.logFile = "sdmc:/shelf/ftp.log";
+    remove(server.logFile.c_str());  // one log per session
+    bool started = net && server.start(port, "sdmc:", password);
+    appletLockExit();
+    appletSetMediaPlaybackState(true);  // no auto-sleep
+
+    bool quit = false;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) { quit = true; break; }
+        if (k & HidNpadButton_B) break;
+
+        u32 ip = 0;
+        if (nifm) nifmGetCurrentIpAddress(&ip);
+        frame("FTP server");
+        if (!started) { at(7, 4); printf("Could not start the server."); }
+        else if (!ip) { at(7, 4); printf("No network. Connect to Wi-Fi."); }
+        else {
+            at(7, 4); printf("Address   ftp://%u.%u.%u.%u:%d", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, port);
+            at(8, 4); printf("User      shelf");
+            at(9, 4); printf("Password  %s", password);
+            at(10, 4); printf("Not encrypted: use only on a network you trust.");
+        }
+        int line = 12;
+        for (const auto& l : server.log()) { at(line++, 4); printf("%.74s", l.c_str()); }
+        at(42, 4); printf("B - stop and go back, (+) - exit");
+        consoleUpdate(NULL);
+    }
+
+    server.stop();
+    if (nifm) nifmExit();
+    if (net) socketExit();
+    appletSetMediaPlaybackState(false);
+    appletUnlockExit();
+    return !quit;
+}

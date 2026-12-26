@@ -1,0 +1,232 @@
+#include <switch.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <set>
+#include <vector>
+#include "paths.hpp"
+#include "config.hpp"
+
+static const std::string ROOT = "sdmc:/";
+constexpr int ROWS = 33;
+
+struct Entry { std::string name; bool dir; long long size; };
+
+static char normalColor[] = "\x1b[0m\x1b[45;37m";
+#define NORMAL normalColor
+#define SELECT "\x1b[40;37;1m"
+#define POPUP  "\x1b[46;37;1m"
+
+// nullptr is a blank line between groups.
+static const char* MENU[] = {
+    "Browse SD Card", nullptr, "Install title from USB", nullptr,
+    "Browse installed applications", "Tools", nullptr, "Browse saves", nullptr,
+    "Run MTP responder", "Run FTP server", nullptr,
+    "Activity log", "Configuration", "Exit"};
+constexpr int MENU_SIZE = sizeof MENU / sizeof *MENU;
+
+static void at(int row, int col) { printf("\x1b[%d;%dH", row, col); }
+
+static std::string space(NcmStorageId id) {
+    s64 free = 0, total = 0;
+    if (R_FAILED(nsGetFreeSpaceSize(id, &free)) || R_FAILED(nsGetTotalSpaceSize(id, &total))) return "?";
+    return formatSize(free) + "/" + formatSize(total);
+}
+
+static TsSession temperature;
+static bool hasTemperature = false;
+
+static void frame(const std::string& title) {
+    fputs(NORMAL, stdout); printf("\x1b[2J");
+    std::string line = "+" + std::string(78, '-') + "+";
+    for (int r = 2; r < 45; r++) { at(r, 1); printf("|"); at(r, 80); printf("|"); }
+    for (int r : {1, 5, 45}) { at(r, 1); printf("%s", line.c_str()); }
+
+    u32 v = hosversionGet(), battery = 0;
+    time_t now = time(NULL);
+    char clock[32];
+    strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", localtime(&now));
+    at(1, 3); printf("Shelf: 0.26 FW:%d.%d.%d", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v));
+    at(1, 59); printf("%s", clock);
+    at(3, std::max(2, 40 - (int)title.size() / 2)); printf("%.74s", title.c_str());
+    at(45, 3); printf("SD: %s--NAND: %s", space(NcmStorageId_SdCard).c_str(), space(NcmStorageId_BuiltInUser).c_str());
+    float degrees = 0;
+    if (hasTemperature && R_SUCCEEDED(tsSessionGetTemperature(&temperature, &degrees))) { at(45, 63); printf("%.0f C", degrees); }
+    if (R_SUCCEEDED(psmGetBatteryChargePercentage(&battery))) { at(45, 72); printf("%u%%", battery); }
+}
+
+static void row(int r, const std::string& left, const std::string& right, bool selected) {
+    at(r, 3);
+    printf("%s %-62.62s%11s ", selected ? SELECT : NORMAL, left.c_str(), right.c_str()); fputs(NORMAL, stdout);
+}
+
+static std::vector<Entry> list(const std::string& path, std::string& status) {
+    std::vector<Entry> out;
+    DIR* d = opendir(path.c_str());
+    if (!d) { status = std::string("Cannot open: ") + strerror(errno); return out; }
+    while (dirent* e = readdir(d))
+    {
+        struct stat st = {};
+        bool dir = e->d_type == DT_DIR;
+        if (!dir) stat((path + e->d_name).c_str(), &st);
+        out.push_back({e->d_name, dir, (long long)st.st_size});
+    }
+    closedir(d);
+    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) {
+        return a.dir != b.dir ? a.dir : a.name < b.name;
+    });
+    return out;
+}
+
+#include "job.hpp"
+#include "apps.hpp"
+#include "saves.hpp"
+#include "install.hpp"
+#include "move.hpp"
+#include "verify.hpp"
+#include "ftpui.hpp"
+
+static bool shown(int i) {
+    if (!MENU[i]) return false;
+    int which = i == 0 ? MENU_FILES : i == 4 ? MENU_APPS : i == 7 ? MENU_SAVES : i == 9 ? MENU_USB
+              : i == 10 ? MENU_FTP : (i == 2 || i == 5 || i == 12) ? MENU_UNBUILT : -1;
+    return which < 0 || settings[which].value;
+}
+#include "usb.hpp"
+#include "fileops.hpp"
+#include "configui.hpp"
+
+int main() {
+    consoleInit(NULL);
+    nsInitialize();
+    psmInitialize();
+    if (R_SUCCEEDED(tsInitialize())) hasTemperature = R_SUCCEEDED(tsOpenSession(&temperature, TsDeviceCode_LocationInternal));
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState pad;
+    padInitializeDefault(&pad);
+
+    bool browsing = false, confirm = false;
+    std::string cwd = ROOT, status;
+    std::vector<Entry> items;
+    int sel = 0;
+    Clipboard clip;
+    std::set<std::string> marked;  // names in the current folder
+    loadConfig("sdmc:/shelf/config.ini");
+    applyColor();
+
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) break;
+
+        while (!browsing && !shown(sel)) sel = (sel + 1) % MENU_SIZE;
+        int count = browsing ? (int)items.size() : MENU_SIZE;
+        // The marked entries, or else the selected one.
+        std::vector<std::string> targets(marked.begin(), marked.end());
+        if (targets.empty() && browsing && count) targets.push_back(items[sel].name);
+        if (confirm) {
+            if (k & HidNpadButton_A) {
+                int failed = 0;
+                for (const auto& n : targets) failed += remove((cwd + n).c_str()) != 0;  // files and empty folders
+                status = failed ? "Could not delete " + std::to_string(failed) + " (folders must be empty)" : "Deleted";
+                marked.clear();
+                items = list(cwd, status);
+                sel = std::max(0, std::min(sel, (int)items.size() - 1));
+                confirm = false;
+            } else if (k & HidNpadButton_B) confirm = false;
+        } else {
+            int step = (k & HidNpadButton_AnyDown) ? 1 : (k & HidNpadButton_AnyUp) ? -1 : 0;
+            if (count && step) {
+                status.clear();
+                do sel = (sel + step + count) % count;
+                while (!browsing && !shown(sel));
+            }
+            bool reload = false;
+            if (k & HidNpadButton_A) {
+                if (!browsing) {
+                    if (sel == MENU_SIZE - 1) break;
+                    if (sel == 0) { browsing = true; reload = true; }
+                    else if (sel == 4) { if (!runApps(pad)) break; continue; }
+                    else if (sel == 9) { if (!runUsb(pad)) break; continue; }
+                    else if (sel == 7) { if (!runSaves(pad)) break; continue; }
+                    else if (sel == 10) { if (!runFtp(pad)) break; continue; }
+                    else if (sel == 13) { if (!runConfig(pad)) break; continue; }
+                    else status = "Not built yet";
+                }
+                else if (count && !items[sel].dir && items[sel].name.size() > 4
+                         && (!strcasecmp(items[sel].name.c_str() + items[sel].name.size() - 4, ".nsp")
+                             || !strcasecmp(items[sel].name.c_str() + items[sel].name.size() - 4, ".nsz"))) {
+                    if (!runInstall(pad, cwd + items[sel].name)) break;
+                    continue;
+                }
+                else if (count && items[sel].dir) { cwd += items[sel].name + "/"; reload = true; }
+            }
+            if ((k & HidNpadButton_Y) && browsing) {
+                std::string result = fileActions(pad, cwd, targets, clip);
+                marked.clear();
+                status.clear();
+                items = list(cwd, status);
+                if (status.empty()) status = result;
+                sel = std::max(0, std::min(sel, (int)items.size() - 1));
+                count = items.size();
+            }
+            if ((k & HidNpadButton_B) && browsing) {
+                if (cwd == ROOT) { browsing = false; sel = 0; }
+                else { cwd = parentDir(cwd, ROOT); reload = true; }
+            }
+            if ((k & HidNpadButton_X) && browsing && count) confirm = true;
+            if ((k & HidNpadButton_ZR) && browsing && count) {
+                if (!marked.erase(items[sel].name)) marked.insert(items[sel].name);
+                sel = (sel + 1) % count;
+            }
+            if ((k & HidNpadButton_ZL) && browsing) {
+                if (marked.size() == items.size()) marked.clear();
+                else for (const auto& e : items) marked.insert(e.name);
+            }
+            if (reload) { status.clear(); marked.clear(); items = list(cwd, status); sel = 0; }
+        }
+
+        if (!browsing) {
+            frame("Main menu");
+            int line = 7;
+            bool gap = false;
+            for (int i = 0; i < MENU_SIZE; i++)
+                {
+                    if (i == 0) line = 7, gap = false;
+                    if (!MENU[i]) gap = true;
+                    else if (shown(i)) {
+                        if (gap && line > 7) line++;
+                        gap = false;
+                        row(line++, MENU[i], "", i == sel);
+                    }
+                }
+            at(41, 4); printf("%s", status.c_str());
+        } else {
+            frame(cwd);
+            int top = sel / ROWS * ROWS;
+            for (int i = top; i < (int)items.size() && i < top + ROWS; i++)
+                row(7 + i - top, (marked.count(items[i].name) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""),
+                    items[i].dir ? "" : formatSize(items[i].size), i == sel);
+            at(41, 4); printf("%s", status.c_str());
+            at(42, 4); printf("A open  B back  X delete  Y actions  ZR mark  ZL all  (+) exit");
+            if (confirm) {
+                const std::string lines[] = {"", "Delete?", targets.size() > 1 ? std::to_string(targets.size()) + " marked items" : targets[0], "", "A - yes    B - no", ""};
+                for (int i = 0; i < 6; i++) {
+                    at(18 + i, 20);
+                    printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout);
+                }
+            }
+        }
+        consoleUpdate(NULL);
+    }
+    if (hasTemperature) tsSessionClose(&temperature);
+    tsExit();
+    psmExit();
+    nsExit();
+    consoleExit(NULL);
+}

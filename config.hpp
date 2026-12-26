@@ -1,0 +1,61 @@
+#pragma once
+// Settings stored as key=number lines. Unknown keys and bad values keep the defaults.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_UNBUILT,
+       USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN,
+       FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, SETTINGS };
+
+struct Setting { const char *section, *key, *label; std::vector<const char*> choices; int value; };
+
+static Setting settings[SETTINGS] = {
+    {"Main menu", "menu_files", "File browser", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_apps", "Installed applications", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_saves", "Save manager", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_usb", "USB transfer", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_ftp", "FTP server", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_unbuilt", "Unfinished entries", {"Hidden", "Shown"}, 1},
+    {"USB transfer", "usb_sd", "SD card drive", {"Off", "On"}, 1},
+    {nullptr, "usb_saves", "Saves drive (read-only)", {"Off", "On"}, 1},
+    {nullptr, "usb_album", "Album drives (read-only)", {"Off", "On"}, 0},
+    {nullptr, "usb_inbox", "Installing over USB", {"Off", "On"}, 1},
+    {nullptr, "usb_clean", "Delete package after install", {"Keep", "Delete"}, 1},
+    {nullptr, "usb_screen", "Screen off during transfer", {"No", "Yes"}, 0},
+    {"FTP", "ftp_port", "Port", {"5000", "2121", "21"}, 0},
+    {nullptr, "ftp_fixed", "Password", {"New each time", "Fixed"}, 0},
+    {"Look", "color", "Background", {"Purple", "Blue", "Black", "Green", "Red"}, 0},
+    {nullptr, "sort", "Sort applications by", {"Name", "Size"}, 0},
+    {"Install", "install_to", "Default destination", {"SD card", "System memory"}, 0},
+};
+static std::string ftpPassword;  // used when the password is "Fixed"
+
+inline void loadConfig(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq++ = 0;
+        if (!strcmp(line, "ftp_password")) ftpPassword = eq;
+        for (Setting& s : settings) {
+            char* end;
+            long v = strtol(eq, &end, 10);
+            if (!strcmp(line, s.key) && end != eq && !*end && v >= 0 && v < (long)s.choices.size()) s.value = v;
+        }
+    }
+    fclose(f);
+}
+
+inline bool saveConfig(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) return false;
+    for (const Setting& s : settings) fprintf(f, "%s=%d\n", s.key, s.value);
+    fprintf(f, "ftp_password=%s\n", ftpPassword.c_str());
+    return fclose(f) == 0;
+}

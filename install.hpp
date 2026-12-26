@@ -1,0 +1,388 @@
+#pragma once
+// Installs a base game, update or add-on from an NSP to the SD card. No tickets
+// and no signature patching. Included by main.cpp after frame().
+#include "pfs0.hpp"
+#include <memory>
+#include "records.hpp"
+#include "ncz.hpp"
+
+// AES-CTR: first half of the counter comes from the section, second half is the block number.
+static void nczCrypt(const NczSection& s, u64 offset, u8* data, size_t len) {
+    u8 ctr[16], skip[16] = {};
+    memcpy(ctr, s.counter, 8);
+    for (int i = 0; i < 8; i++) ctr[15 - i] = (offset >> 4) >> (i * 8);
+    Aes128CtrContext aes;
+    aes128CtrContextCreate(&aes, s.key, ctr);
+    aes128CtrCrypt(&aes, skip, skip, offset & 15);  // start mid-block if needed
+    aes128CtrCrypt(&aes, data, data, len);
+}
+
+// Where installs go. Set before calling installFile().
+static NcmStorageId installTarget = NcmStorageId_SdCard;
+
+static void defaultTarget() {
+    installTarget = settings[INSTALL_TO].value ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+}
+
+// Left or right switches the destination. Prints both free spaces.
+static void pickTarget(u64 k, int line) {
+    if (k & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight))
+        installTarget = installTarget == NcmStorageId_SdCard ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+    const NcmStorageId ids[] = {NcmStorageId_SdCard, NcmStorageId_BuiltInUser};
+    const char* names[] = {"SD card", "System memory"};
+    for (int i = 0; i < 2; i++) {
+        s64 free = 0;
+        nsGetFreeSpaceSize(ids[i], &free);
+        row(line + i, std::string("Install to ") + names[i], formatSize(free) + " free", installTarget == ids[i]);
+    }
+}
+
+static std::string hexId(const NcmContentId& id) {
+    char out[33];
+    for (int i = 0; i < 16; i++) snprintf(out + i * 2, 3, "%02x", id.c[i]);
+    return out;
+}
+
+static const PfsFile* findFile(const std::vector<PfsFile>& files, const std::string& name) {
+    for (const auto& f : files) if (f.name == name) return &f;
+    return nullptr;
+}
+
+// Streams one NCA into a placeholder, checks its SHA-256, then registers it.
+// hash is the full expected hash, or null to compare only the half that forms the content id.
+static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmContentStorage& cs, const NcmContentId& id,
+                                const u8* hash, std::vector<NcmContentId>& added) {
+    bool has = false;
+    if (R_FAILED(ncmContentStorageHas(&cs, &has, &id))) return "Cannot query the content storage.";
+    if (has) { job.done += size; return ""; }  // already there, and not ours to remove
+
+    if (!f) return "A content file did not arrive.";
+
+    std::unique_ptr<Ncz> ncz;
+    if (file.name.size() > 4 && file.name.substr(file.name.size() - 4) == ".ncz") {
+        ncz = std::make_unique<Ncz>(nczCrypt);
+        if (const char* bad = ncz->open(f, file.offset, file.size)) return bad;
+    } else if (fseeko(f, file.offset, SEEK_SET)) return "Cannot read the file.";
+    NcmPlaceHolderId ph;
+    if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&cs, &ph))
+        || R_FAILED(ncmContentStorageCreatePlaceHolder(&cs, &id, &ph, size)))
+        return "Cannot create a placeholder.";
+
+    static u8 buf[0x100000];
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    std::string error;
+    for (u64 done = 0; error.empty() && done < size;) {
+        size_t n = std::min<u64>(sizeof buf, size - done);
+        n = ncz ? ncz->read(buf, n) : fread(buf, 1, n, f);
+        if (!n) error = "Cannot read or decompress a content file.";
+        else if (R_FAILED(ncmContentStorageWritePlaceHolder(&cs, &ph, done, buf, n))) error = "Writing failed.";
+        sha256ContextUpdate(&sha, buf, n);
+        done += n;
+        if (error.empty() && !jobTick(n)) error = "Cancelled. Nothing was installed.";
+    }
+    u8 got[32];
+    sha256ContextGetHash(&sha, got);
+    if (error.empty() && memcmp(got, hash ? hash : id.c, hash ? 32 : 16)) error = "Hash mismatch: the NSP is damaged or modified.";
+    if (error.empty() && R_FAILED(ncmContentStorageRegister(&cs, &id, &ph))) error = "Cannot register the content.";
+    if (error.empty()) added.push_back(id);
+    else ncmContentStorageDeletePlaceHolder(&cs, &ph);
+    return error;
+}
+
+// Reads the .cnmt file inside a registered meta NCA.
+static bool readCnmt(NcmContentStorage& cs, const NcmContentId& id, std::vector<u8>& out) {
+    char path[FS_MAX_PATH] = {};
+    FsFileSystem fs;
+    if (R_FAILED(ncmContentStorageGetPath(&cs, path, sizeof path, &id))
+        || R_FAILED(fsOpenFileSystemWithId(&fs, 0, FsFileSystemType_ContentMeta, path, FsContentAttributes_All)))
+        return false;
+    if (fsdevMountDevice("meta", fs) < 0) { fsFsClose(&fs); return false; }
+    bool ok = false;
+    if (DIR* d = opendir("meta:/")) {
+        while (dirent* e = readdir(d)) {
+            if (!strstr(e->d_name, ".cnmt")) continue;
+            if (FILE* f = fopen((std::string("meta:/") + e->d_name).c_str(), "rb")) {
+                out.resize(0x100000);
+                out.resize(fread(out.data(), 1, out.size(), f));
+                ok = !ferror(f);
+                fclose(f);
+            }
+            break;
+        }
+        closedir(d);
+    }
+    fsdevUnmountDevice("meta");
+    return ok;
+}
+
+struct Record { NcmContentMetaKey key; u8 storage; u8 pad[7]; };
+
+static NcmContentMetaKey keyOf(const Meta& m) {
+    NcmContentMetaKey key = {};
+    key.id = m.id;
+    key.version = m.version;
+    key.type = m.type;
+    key.install_type = NcmContentInstallType_Full;
+    return key;
+}
+
+// Replaces the title's record with this list (ns commands 27 and 16, which libnx does not wrap).
+static bool writeRecord(u64 app, const std::vector<Meta>& metas, bool hadRecord) {
+    std::vector<Record> records;
+    for (const Meta& m : metas) records.push_back({keyOf(m), m.storage, {}});
+    struct { u8 event; u8 pad[7]; u64 id; } in = {3, {}, app};  // 3 = installed
+    Service srv;
+    if (R_FAILED(nsGetApplicationManagerInterface(&srv))) return false;
+    Result rc = hadRecord ? serviceDispatchIn(&srv, 27, app) : 0;
+    if (R_SUCCEEDED(rc) && !records.empty())
+        rc = serviceDispatchIn(&srv, 16, in,
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+            .buffers = { { records.data(), records.size() * sizeof(Record) } });
+    serviceClose(&srv);
+    return R_SUCCEEDED(rc);
+}
+
+static bool readRecord(u64 app, std::vector<Meta>& out) {
+    bool any = false;
+    if (R_FAILED(nsIsAnyApplicationEntityInstalled(app, &any))) return false;
+    s32 count = 0, n = 0;
+    if (R_FAILED(nsCountApplicationContentMeta(app, &count))) return !any;  // no record yet
+    if (count <= 0) return !any;
+    std::vector<NsApplicationContentMetaStatus> status(count);
+    if (R_FAILED(nsListApplicationContentMetaStatus(app, 0, status.data(), count, &n)) || n != count) return false;
+    for (const auto& m : status) out.push_back({m.application_id, m.version, m.meta_type, m.storageID});
+    return true;
+}
+
+// Best effort: a failure here only leaves unused files behind.
+static void removeOld(NcmContentStorage& cs, NcmContentMetaDatabase& db, const Meta& old) {
+    NcmContentMetaKey key = keyOf(old);
+    std::vector<NcmContentInfo> infos;
+    NcmContentInfo batch[16];
+    s32 n = 0;
+    while (R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&db, &n, batch, 16, &key, infos.size())) && n > 0)
+        infos.insert(infos.end(), batch, batch + n);
+    if (R_FAILED(ncmContentMetaDatabaseRemove(&db, &key)) || R_FAILED(ncmContentMetaDatabaseCommit(&db))) return;
+    for (const auto& info : infos) ncmContentStorageDelete(&cs, &info.content_id);
+}
+
+static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmContentStorage& cs,
+                              NcmContentMetaDatabase& db, std::vector<NcmContentId>& added,
+                              u64 staged = 0) {  // staged: bytes already written for this package
+    const PfsFile* meta = nullptr;
+    u64 total = 0;
+    for (const auto& file : files) {
+        total += file.size;
+        if (file.name.size() > 4 && file.name.substr(file.name.size() - 4) == ".tik")
+            return "This NSP needs a ticket, which Shelf does not support.";
+        if (file.name.size() == 41 && file.name.substr(32) == ".cnmt.nca") {
+            if (meta) return "Multi-title NSPs are not supported.";
+            meta = &file;
+        }
+    }
+    if (!meta) return "No content metadata in this NSP.";
+    u64 reserve = installTarget == NcmStorageId_BuiltInUser ? 512ULL << 20 : 0;
+    s64 free = 0;
+    if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free + staged < total + reserve)
+        return "Not enough free space there.";
+
+    NcmContentId metaId;
+    for (int i = 0; i < 16; i++) {
+        unsigned v;
+        if (sscanf(meta->name.c_str() + i * 2, "%2x", &v) != 1) return "Bad metadata file name.";
+        metaId.c[i] = v;
+    }
+    jobStart("Installing", meta->size);
+    std::string error = writeContent(f, *meta, meta->size, cs, metaId, nullptr, added);
+    if (!error.empty()) return error;
+
+    std::vector<u8> cnmt;
+    if (!readCnmt(cs, metaId, cnmt) || cnmt.size() < 0x20) return "Cannot read the content metadata.";
+    u64 title;
+    u32 version;
+    u16 extSize, count;
+    memcpy(&title, &cnmt[0], 8);
+    memcpy(&version, &cnmt[8], 4);
+    memcpy(&extSize, &cnmt[0x0E], 2);
+    memcpy(&count, &cnmt[0x10], 2);
+    u8 type = cnmt[0x0C];
+    if (type != NcmContentMetaType_Application && type != NcmContentMetaType_Patch
+        && type != NcmContentMetaType_AddOnContent) return "Only games, updates and add-ons are supported.";
+    if (cnmt.size() < 0x20 + (size_t)extSize + count * 0x38u) return "Content metadata is truncated.";
+
+    // Updates and add-ons name their base game at the start of the extended header.
+    u64 app = title;
+    if (type != NcmContentMetaType_Application) {
+        if (extSize < 16) return "Content metadata is truncated.";
+        memcpy(&app, &cnmt[0x20], 8);
+    }
+    std::vector<Meta> now, next;
+    Meta add = {title, version, type, installTarget}, old;
+    if (!readRecord(app, now)) return "Cannot read what is already installed.";
+    std::string refused = planRecords(now, add, next, old);
+    if (!refused.empty()) return refused;
+
+    // An NSZ is smaller than what it installs, so check the real sizes too.
+    u64 needed = 0;
+    for (int i = 0; i < count; i++) {
+        NcmContentInfo info;
+        memcpy(&info, &cnmt[0x20 + extSize + i * 0x38 + 0x20], sizeof info);
+        u64 size = 0;
+        ncmContentInfoSizeToU64(&info, &size);
+        if (info.content_type != NcmContentType_DeltaFragment) needed += size;
+    }
+    if ((u64)free + staged < needed + reserve) return "Not enough free space there.";
+
+    job.total += needed;
+
+    std::vector<NcmContentInfo> infos(1);
+    infos[0] = {};
+    infos[0].content_id = metaId;
+    infos[0].size_low = meta->size;
+    infos[0].size_high = meta->size >> 32;
+    infos[0].content_type = NcmContentType_Meta;
+    for (int i = 0; i < count; i++) {
+        const u8* p = &cnmt[0x20 + extSize + i * 0x38];
+        NcmContentInfo info;
+        memcpy(&info, p + 0x20, sizeof info);
+        if (info.content_type == NcmContentType_DeltaFragment) continue;
+        const PfsFile* nca = findFile(files, hexId(info.content_id) + ".nca");
+        u64 size = 0;
+        ncmContentInfoSizeToU64(&info, &size);
+        if (nca && nca->size != size) return "A content file has the wrong size.";
+        if (!nca) nca = findFile(files, hexId(info.content_id) + ".ncz");
+        if (!nca) return "A content file is missing.";
+        error = writeContent(f, *nca, size, cs, info.content_id, p, added);
+        if (!error.empty()) return error;
+        infos.push_back(info);
+    }
+
+    // Database entry: header, extended header, content list. These types have no child meta entries.
+    NcmContentMetaHeader header = {};
+    header.extended_header_size = extSize;
+    header.content_count = infos.size();
+    std::vector<u8> data((u8*)&header, (u8*)&header + sizeof header);
+    data.insert(data.end(), cnmt.begin() + 0x20, cnmt.begin() + 0x20 + extSize);
+    data.insert(data.end(), (u8*)infos.data(), (u8*)(infos.data() + infos.size()));
+    if (type == NcmContentMetaType_Patch) {
+        u32 extra;  // room for the update's extended data, left zeroed
+        memcpy(&extra, &cnmt[0x20 + 12], 4);
+        if (extra > 0x100000) return "Content metadata is invalid.";
+        data.resize(data.size() + extra);
+    }
+
+    // Last chance to cancel is behind us: nothing below checks for it.
+    frame("Installing");
+    at(7, 4); printf("Registering the title. This step cannot be cancelled.");
+    consoleUpdate(NULL);
+
+    NcmContentMetaKey key = keyOf(add);
+    bool exists = true;
+    if (R_FAILED(ncmContentMetaDatabaseHas(&db, &exists, &key)) || exists) return "A database entry already exists.";
+    bool stored = R_SUCCEEDED(ncmContentMetaDatabaseSet(&db, &key, data.data(), data.size()))
+               && R_SUCCEEDED(ncmContentMetaDatabaseCommit(&db));
+    bool listed = stored && writeRecord(app, next, !now.empty());
+    if (!listed) {
+        bool restored = !stored || now.empty() || writeRecord(app, now, true);
+        ncmContentMetaDatabaseRemove(&db, &key);
+        ncmContentMetaDatabaseCommit(&db);
+        return restored ? "Could not register the title."
+                        : "Could not register, and the old record was not restored. Check this title.";
+    }
+    if (old.id) removeOld(cs, db, old);
+    return "";
+}
+
+// Returns "Installed." or why it was not.
+static std::string installFile(const std::string& path) {
+    std::string status;
+    FILE* f = fopen(path.c_str(), "rb");
+    std::vector<PfsFile> files;
+    NcmContentStorage cs;
+    NcmContentMetaDatabase db;
+    ncmInitialize();
+    if (!f || !readPfs0(f, files)) status = "This is not a readable NSP.";
+    else if (R_FAILED(ncmOpenContentStorage(&cs, installTarget))) status = "Cannot open the content storage.";
+    else {
+        if (R_FAILED(ncmOpenContentMetaDatabase(&db, installTarget))) status = "Cannot open the database.";
+        else {
+            std::vector<NcmContentId> added;
+            status = installNsp(f, files, cs, db, added);
+            if (!status.empty()) for (const auto& id : added) ncmContentStorageDelete(&cs, &id);
+            else status = "Installed.";
+            ncmContentMetaDatabaseClose(&db);
+        }
+        ncmContentStorageClose(&cs);
+    }
+    ncmExit();
+    if (f) fclose(f);
+    return status;
+}
+
+static bool isPackageName(const std::string& n) {
+    return n.size() > 4 && (!strcasecmp(n.c_str() + n.size() - 4, ".nsp") || !strcasecmp(n.c_str() + n.size() - 4, ".nsz"));
+}
+
+// Installs several packages and then lists how each one went.
+static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths) {
+    std::vector<std::pair<std::string, std::string>> results;
+    bool done = false;
+    int top = 0;
+    defaultTarget();
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) return false;
+        if (k & HidNpadButton_B) break;
+        if (!done && (k & HidNpadButton_X)) {
+            appletLockExit();
+            appletSetMediaPlaybackState(true);
+            results = runQueue(paths, installFile);
+            appletSetMediaPlaybackState(false);
+            appletUnlockExit();
+            done = true;
+        }
+        int count = done ? results.size() : paths.size();
+        if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - 16));
+        if (k & HidNpadButton_AnyUp) top = std::max(0, top - 1);
+        frame("Install " + std::to_string(paths.size()) + " packages");
+        for (int i = top; i < count && i < top + 16; i++) {
+            const std::string& path = done ? results[i].first : paths[i];
+            at(7 + (i - top) * 2, 4); printf("%.74s", path.substr(path.rfind('/') + 1).c_str());
+            if (done) { at(8 + (i - top) * 2, 6); printf("%.72s", results[i].second.c_str()); }
+        }
+        if (!done) pickTarget(k, 39);
+        at(42, 4); printf(done ? "B - back, up / down - scroll" : "X - install all, left / right - destination, B - cancel");
+        consoleUpdate(NULL);
+    }
+    return true;
+}
+
+// Returns false when the user asked to quit the app.
+static bool runInstall(PadState& pad, const std::string& path) {
+    std::string status;
+    bool done = false;
+    defaultTarget();
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) return false;
+        if (k & HidNpadButton_B) break;
+        if (!done && (k & HidNpadButton_X)) {
+            appletLockExit();
+            appletSetMediaPlaybackState(true);
+            status = installFile(path);
+            appletSetMediaPlaybackState(false);
+            appletUnlockExit();
+            done = true;
+        }
+        frame("Install");
+        at(7, 4); printf("%.74s", path.c_str());
+        if (done) { at(9, 4); printf("%.74s", status.c_str()); }
+        else pickTarget(k, 9);
+        at(42, 4); printf(done ? "B - back, (+) - exit" : "X - install, left / right - destination, B - cancel");
+        consoleUpdate(NULL);
+    }
+    return true;
+}
