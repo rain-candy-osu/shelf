@@ -140,15 +140,17 @@ namespace haze {
 
             template <typename T>
             Result AddString(const T *str) {
-                /* Use one less than the maximum string length for maximum length with null terminator. */
-                const u8 len = static_cast<u8>(std::min<s32>(util::Strlen(str), PtpStringMaxLength - 1));
+                /* Strings are UTF-8 here and UTF-16 on the wire. Leave room for the null terminator. */
+                u16 wide[PtpStringMaxLength] = {};
+                const ssize_t n = utf8_to_utf16(wide, reinterpret_cast<const u8 *>(str), PtpStringMaxLength - 1);
+                const u8 len = static_cast<u8>(std::clamp<ssize_t>(n, 0, PtpStringMaxLength - 1));
 
                 if (len > 0) {
                     /* Length is padded by null terminator for non-empty strings. */
                     R_TRY(this->Add<u8>(len + 1));
 
                     for (size_t i = 0; i < len; i++) {
-                        R_TRY(this->Add<u16>(str[i]));
+                        R_TRY(this->Add<u16>(wide[i]));
                     }
 
                     R_TRY(this->Add<u16>(0));

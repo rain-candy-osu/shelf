@@ -90,22 +90,21 @@ namespace haze {
                 R_SUCCEED();
             }
 
-            /* NOTE: out_string must contain room for 256 bytes. */
+            /* NOTE: out_string must contain room for PtpStringMaxLength * 3 + 1 bytes (UTF-8). */
             /* The result will be null-terminated on successful completion. */
             Result ReadString(char *out_string) {
                 u8 len;
                 R_TRY(this->Read(std::addressof(len)));
 
                 /* Read characters one by one. */
+                u16 wide[PtpStringMaxLength + 1] = {};
                 for (size_t i = 0; i < len; i++) {
-                    u16 chr;
-                    R_TRY(this->Read(std::addressof(chr)));
-
-                    *out_string++ = static_cast<char>(chr);
+                    R_TRY(this->Read(std::addressof(wide[i])));
                 }
 
-                /* Write null terminator. */
-                *out_string++ = '\x00';
+                /* Convert to UTF-8 and write null terminator. */
+                const ssize_t n = utf16_to_utf8(reinterpret_cast<u8 *>(out_string), wide, PtpStringMaxLength * 3);
+                out_string[n > 0 ? std::min<ssize_t>(n, PtpStringMaxLength * 3) : 0] = '\x00';
 
                 R_SUCCEED();
             }

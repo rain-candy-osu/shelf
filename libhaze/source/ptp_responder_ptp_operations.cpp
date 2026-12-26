@@ -258,7 +258,7 @@ namespace haze {
             }
 
             object_info.filename               = std::strrchr(obj->GetName(), '/') + 1;
-            object_info.object_compressed_size = size;
+            object_info.object_compressed_size = std::min<s64>(size, UINT32_MAX);  /* 0xFFFFFFFF: see ObjectSize */
             object_info.parent_object          = obj->GetParentId();
 
             if (entry_type == FsDirEntryType_Dir) {
@@ -465,6 +465,12 @@ namespace haze {
         /* Dummy file size for the threaded transfer. */
         auto file_size = 4_GB;
         u64 offset = 0;
+
+        /* A data phase that is only its header is an empty file: nothing more will arrive. */
+        if (data_header.length == sizeof(PtpUsbBulkContainer)) {
+            R_TRY(Fs(obj).SetFileSize(std::addressof(file), 0));
+            R_RETURN(this->WriteResponse(PtpResponseCode_Ok));
+        }
 
         if (m_send_prop_list) {
             file_size = m_send_prop_list->size;

@@ -155,7 +155,7 @@ namespace haze {
     constexpr s64 DirectoryReadSize = 128;
 
     struct PtpBuffers {
-        char filename_string_buffer[PtpStringMaxLength + 1];
+        char filename_string_buffer[PtpStringMaxLength * 3 + 1];
         char capture_date_string_buffer[PtpStringMaxLength + 1];
         char modification_date_string_buffer[PtpStringMaxLength + 1];
         char keywords_string_buffer[PtpStringMaxLength + 1];
