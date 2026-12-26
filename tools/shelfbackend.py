@@ -51,8 +51,8 @@ def serve(files, read, write):
                 f.seek(offset)
                 while length:
                     chunk = f.read(min(length, 0x100000))
-                    if not chunk:
-                        raise IOError(f'{name} is shorter than the console expects')
+                    if not chunk:  # a short or broken package: send zeros, which the console rejects, and carry on
+                        chunk = bytes(min(length, 0x100000))
                     write(chunk)
                     length -= len(chunk)
 

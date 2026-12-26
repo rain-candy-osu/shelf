@@ -25,14 +25,15 @@ static int backendClient() {
     b.receive = [](void* p, size_t n) { return fread(p, 1, n, stdin) == n; };
     std::vector<std::string> names;
     assert(b.list(names) && names.size() == 1 && names[0] == "x y.nsp");
-    FILE* f = openRange(1ULL << 60, [&](uint64_t at, void* out, size_t n) {
-        n = 10;  // the test file is tiny, so ask only for what exists
+    // Reading through the stream must not ask the server for more than the caller wants.
+    FILE* f = openRange(SIZE_UNKNOWN, [&](uint64_t at, void* out, size_t n) {
+        assert(at + n <= 10);
         return b.read(names[0], at, out, n);
     });
-    assert(f);
-    fclose(f);
     char got[4];
-    assert(b.read(names[0], 3, got, 4) && !memcmp(got, "3456", 4));
+    assert(f && !fseeko(f, 3, SEEK_SET) && fread(got, 1, 4, f) == 4 && !memcmp(got, "3456", 4));
+    fclose(f);
+    assert(b.read(names[0], 8, got, 4) && !memcmp(got, "89\0\0", 4));  // past the end: zeros
     b.exit();
     return 0;
 }

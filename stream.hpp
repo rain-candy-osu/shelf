@@ -9,6 +9,10 @@ using RangeRead = std::function<bool(uint64_t offset, void* out, size_t n)>;
 
 struct RangeSource { RangeRead read; uint64_t size, pos; };
 
+// For a source that cannot say how long a file is (USB). It is read unbuffered, so nothing past what the caller
+// wants is asked for: the server on the computer cannot send what is beyond the end.
+static constexpr uint64_t SIZE_UNKNOWN = 1ULL << 60;
+
 inline FILE* openRange(uint64_t size, RangeRead read) {
     static const auto get = [](void* c, char* out, size_t n) -> long {
         RangeSource& s = *(RangeSource*)c;
@@ -43,6 +47,7 @@ inline FILE* openRange(uint64_t size, RangeRead read) {
     FILE* f = fopencookie(s, "rb", io);
 #endif
     if (!f) delete s;
+    else if (size == SIZE_UNKNOWN) setvbuf(f, NULL, _IONBF, 0);
     else setvbuf(f, NULL, _IOFBF, 0x100000);
     return f;
 }

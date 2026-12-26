@@ -132,9 +132,9 @@ static bool runBackend(PadState& pad) {
             for (const auto& n : names)
                 if (isPackageName(n)) items.push_back({n, n, false});
             quit = !browsePackages(pad, "Install from a computer", items, [&](const Item& item) -> FILE* {
-                // The protocol has no size query, so the stream is as long as anything can be.
+                // The protocol has no size query.
                 std::string name = item.url;
-                return openRange(1ULL << 60, [&backend, name](uint64_t at, void* out, size_t n) {
+                return openRange(SIZE_UNKNOWN, [&backend, name](uint64_t at, void* out, size_t n) {
                     return backend.read(name, at, out, n);
                 });
             });
