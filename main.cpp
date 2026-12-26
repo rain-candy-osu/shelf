@@ -59,7 +59,7 @@ static void frame(const std::string& title) {
     time_t now = time(NULL);
     char clock[32];
     strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", localtime(&now));
-    at(1, 3); printf("Shelf: 0.26 FW:%d.%d.%d%c", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v), emummc ? 'E' : 'S');
+    at(1, 3); printf("Shelf: " VERSION " FW:%d.%d.%d%c", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v), emummc ? 'E' : 'S');
     at(1, 60); printf("%s", clock);
     at(3, std::max(2, 40 - (int)title.size() / 2)); printf("%.74s", title.c_str());
     at(45, 3); printf("SD: %s\xc4\xc4NAND: %s", space(NcmStorageId_SdCard).c_str(), space(NcmStorageId_BuiltInUser).c_str());

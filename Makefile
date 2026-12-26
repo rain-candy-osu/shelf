@@ -4,7 +4,7 @@ endif
 include $(DEVKITPRO)/libnx/switch_rules
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-CXXFLAGS := -O2 -Wall -std=gnu++20 -fno-exceptions -fno-rtti $(ARCH) -D__SWITCH__ -I$(LIBNX)/include -Ilibhaze/include -I$(PORTLIBS)/include
+CXXFLAGS := -O2 -Wall -std=gnu++20 -fno-exceptions -fno-rtti $(ARCH) -D__SWITCH__ -I$(LIBNX)/include -Ilibhaze/include -I$(PORTLIBS)/include -DVERSION='"$(APP_VERSION)"'
 LDFLAGS  := -specs=$(DEVKITPRO)/libnx/switch.specs $(ARCH)
 LD       := $(CXX)
 LIBPATHS := -L$(PORTLIBS)/lib -L$(LIBNX)/lib
@@ -14,7 +14,7 @@ DEPSDIR  := .
 
 APP_TITLE   := Shelf
 APP_AUTHOR  := Shelf contributors
-APP_VERSION := 0.26
+APP_VERSION := 0.27
 NROFLAGS    := --icon=icon.jpg --nacp=shelf.nacp
 
 all: shelf.nro
@@ -22,7 +22,7 @@ shelf.nro: shelf.elf shelf.nacp icon.jpg
 shelf.nacp: Makefile
 shelf.elf: $(OFILES)
 $(filter libhaze/%,$(OFILES)): $(wildcard libhaze/include/haze/*.hpp)
-main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp titles.hpp stream.hpp backend.hpp net.hpp dump.hpp sources.hpp gamecard.hpp online.hpp mtpgames.hpp
+main.o: Makefile paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp titles.hpp stream.hpp backend.hpp net.hpp dump.hpp sources.hpp gamecard.hpp online.hpp mtpgames.hpp
 
 test:
 	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive -lcurl && ./test_paths && python3 test_backend.py
