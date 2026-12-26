@@ -1,6 +1,6 @@
 #pragma once
-// Installs a base game, update or add-on from an NSP to the SD card or system
-// memory, with its tickets. No signature patching. Included by main.cpp after frame().
+// Installs base games, updates and add-ons from an NSP, NSZ, XCI or XCZ to the SD card
+// or system memory, with their tickets. No signature patching. Included by main.cpp after frame().
 #include "pfs0.hpp"
 #include <memory>
 #include "records.hpp"
@@ -195,12 +195,11 @@ static std::string importTickets(const TicketFiles& files) {
 
 static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmContentStorage& cs,
                               NcmContentMetaDatabase& db, std::vector<NcmContentId>& added,
+                              const PfsFile& metaFile,  // which of the package's titles
                               u64 staged = 0,  // staged: bytes already written for this package
                               TicketFiles tickets = {}) {  // read from f when there is one
-    const PfsFile* meta = nullptr;
-    u64 total = 0;
+    const PfsFile* meta = &metaFile;
     for (const auto& file : files) {
-        total += file.size;
         if (f && isTicketFile(file.name)) {
             if (file.size > TICKET_FILE_MAX) return "The ticket is damaged.";
             std::vector<u8>& data = tickets[file.name];
@@ -208,17 +207,12 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
             if (fseeko(f, file.offset, SEEK_SET) || fread(data.data(), 1, data.size(), f) != data.size())
                 return "Cannot read the ticket.";
         }
-        if (file.name.size() == 41 && file.name.substr(32) == ".cnmt.nca") {
-            if (meta) return "Multi-title NSPs are not supported.";
-            meta = &file;
-        }
     }
-    if (!meta) return "No content metadata in this NSP.";
     std::string badTicket = checkTickets(tickets);
     if (!badTicket.empty()) return badTicket;
     u64 reserve = installTarget == NcmStorageId_BuiltInUser ? 512ULL << 20 : 0;
     s64 free = 0;
-    if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free + staged < total + reserve)
+    if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free + staged < meta->size + reserve)
         return "Not enough free space there.";
 
     NcmContentId metaId;
@@ -330,6 +324,40 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
     return "";
 }
 
+static std::vector<const PfsFile*> metaFiles(const std::vector<PfsFile>& files) {
+    std::vector<const PfsFile*> out;
+    for (const auto& file : files)
+        if (file.name.size() == 41 && file.name.substr(32) == ".cnmt.nca") out.push_back(&file);
+    return out;
+}
+
+// Installs every title in the package. A failed title leaves nothing behind, the others stay.
+static std::string installTitles(FILE* f, const std::vector<PfsFile>& files, NcmContentStorage& cs,
+                                 NcmContentMetaDatabase& db) {
+    std::vector<const PfsFile*> metas = metaFiles(files);
+    if (metas.empty()) return "No content metadata in this package.";
+    std::map<std::string, const PfsFile*> byName;
+    std::vector<std::string> queue;
+    for (const PfsFile* m : metas) byName[m->name] = m, queue.push_back(m->name);
+    // runQueue retries an update or add-on that came before its base game.
+    auto results = runQueue(queue, [&](const std::string& name) {
+        std::vector<NcmContentId> added;
+        std::string status = installNsp(f, files, cs, db, added, *byName[name]);
+        if (status.empty()) return std::string("Installed.");
+        for (const auto& id : added) ncmContentStorageDelete(&cs, &id);
+        return status;
+    });
+    size_t ok = 0;
+    std::string error;
+    for (const auto& r : results) {
+        if (r.second == "Installed.") ok++;
+        else if (error.empty()) error = r.second;
+    }
+    if (ok == metas.size()) return "Installed.";
+    if (metas.size() == 1) return error;
+    return std::to_string(ok) + " of " + std::to_string(metas.size()) + " titles installed. " + error;
+}
+
 // Returns "Installed." or why it was not.
 static std::string installFile(const std::string& path) {
     std::string status;
@@ -338,15 +366,12 @@ static std::string installFile(const std::string& path) {
     NcmContentStorage cs;
     NcmContentMetaDatabase db;
     ncmInitialize();
-    if (!f || !readPfs0(f, files)) status = "This is not a readable NSP.";
+    if (!f || !readPackage(f, files)) status = "This is not a readable package.";
     else if (R_FAILED(ncmOpenContentStorage(&cs, installTarget))) status = "Cannot open the content storage.";
     else {
         if (R_FAILED(ncmOpenContentMetaDatabase(&db, installTarget))) status = "Cannot open the database.";
         else {
-            std::vector<NcmContentId> added;
-            status = installNsp(f, files, cs, db, added);
-            if (!status.empty()) for (const auto& id : added) ncmContentStorageDelete(&cs, &id);
-            else status = "Installed.";
+            status = installTitles(f, files, cs, db);
             ncmContentMetaDatabaseClose(&db);
         }
         ncmContentStorageClose(&cs);
@@ -356,9 +381,7 @@ static std::string installFile(const std::string& path) {
     return status;
 }
 
-static bool isPackageName(const std::string& n) {
-    return n.size() > 4 && (!strcasecmp(n.c_str() + n.size() - 4, ".nsp") || !strcasecmp(n.c_str() + n.size() - 4, ".nsz"));
-}
+
 
 // Installs several packages and then lists how each one went.
 static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths) {

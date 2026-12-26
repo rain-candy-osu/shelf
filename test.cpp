@@ -149,6 +149,30 @@ int main() {
     assert(!checkTickets({{"ab.tik", tik}, {"cd.cert", cert}}).empty());    // someone else's
     assert(!checkTickets({{"ab.tik", {1, 2}}, {"ab.cert", cert}}).empty()); // cut short
 
+    assert(isPackageName("a.XCZ") && isPackageName("a.nsp") && !isPackageName(".xci") && !isPackageName("a.zip"));
+    // An XCI: header, root table naming "secure", and one file "a" = "xyz" inside it.
+    auto hfs = [](const std::string& name, const std::string& body) {
+        std::string t = "HFS0";
+        auto le = [&](uint64_t v, int n) { while (n--) t += (char)v, v >>= 8; };
+        le(1, 4); le(name.size() + 1, 4); le(0, 4); le(0, 8); le(body.size(), 8); le(0, 4); le(0, 4); le(0, 8);
+        t += std::string(32, 0) + name + '\0' + body;
+        return t;
+    };
+    for (size_t base : {0, 0x1000}) {
+        std::string xci(base + 0x200, 0);
+        uint64_t root = 0x200;
+        memcpy(&xci[base + 0x100], "HEAD", 4);
+        memcpy(&xci[base + 0x130], &root, 8);
+        xci += hfs("secure", hfs("a", "xyz"));
+        f = fmemopen(xci.data(), xci.size(), "rb");
+        assert(readPackage(f, files) && files.size() == 1 && files[0].name == "a" && files[0].size == 3);
+        assert(!xci.compare(files[0].offset, 3, "xyz"));
+        fclose(f);
+        f = fmemopen(xci.data(), xci.size() - 1, "rb");  // truncated
+        assert(!readPackage(f, files));
+        fclose(f);
+    }
+
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));
 }

@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdio>
+#include <strings.h>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +33,15 @@ inline std::string progressText(long long done, long long total, double seconds)
     char time[32];
     snprintf(time, sizeof time, "%lld:%02lld left", left / 60, left % 60);
     return out + "  " + formatSize((long long)speed) + "/s  " + time;
+}
+
+inline bool hasExt(const std::string& name, const char* ext) {
+    size_t n = strlen(ext);
+    return name.size() > n && !strcasecmp(name.c_str() + name.size() - n, ext);
+}
+
+inline bool isPackageName(const std::string& n) {
+    return hasExt(n, ".nsp") || hasExt(n, ".nsz") || hasExt(n, ".xci") || hasExt(n, ".xcz");
 }
 
 // Runs every item once. Ones that need their base game are retried after the others, so order does not matter.

@@ -147,7 +147,9 @@ struct InstallStorage final : haze::FileSystemProxyImpl {
 static std::string finishStage(Stage& s) {
     NcmContentMetaDatabase db;
     if (R_FAILED(ncmOpenContentMetaDatabase(&db, installTarget))) return "Cannot open the database.";
-    std::string status = installNsp(nullptr, s.stream.files, s.cs, db, s.added, s.staged, s.tickets);
+    std::vector<const PfsFile*> metas = metaFiles(s.stream.files);
+    std::string status = metas.size() != 1 ? "Copy packages with several titles to shelf/inbox instead."
+                       : installNsp(nullptr, s.stream.files, s.cs, db, s.added, *metas[0], s.staged, s.tickets);
     ncmContentMetaDatabaseClose(&db);
     s.keep = status.empty();  // otherwise the destructor removes the contents
     return status.empty() ? "Installed." : status;

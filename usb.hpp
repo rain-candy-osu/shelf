@@ -74,8 +74,7 @@ static const char INBOX[] = "/shelf/inbox/";
 
 static bool isPackage(const std::string& path) {
     if (path.size() < 4 || strncasecmp(path.c_str(), INBOX, sizeof INBOX - 1)) return false;
-    const char* ext = path.c_str() + path.size() - 4;
-    return !strcasecmp(ext, ".nsp") || !strcasecmp(ext, ".nsz");
+    return isPackageName(path);
 }
 
 static void usbEvent(const haze::CallbackData* e) {
@@ -182,7 +181,7 @@ static bool runUsb(PadState& pad) {
         at(7, 4); printf("%s", started ? "Ready. Connect the console to your computer with USB."
                                        : "Could not start USB transfer.");
         mutexLock(&usbLock);
-        at(8, 4); if (settings[USB_INBOX].value) printf("To install, copy an NSP or NSZ into shelf/inbox on the SD card.");
+        at(8, 4); if (settings[USB_INBOX].value) printf("To install, copy a package into shelf/inbox on the SD card.");
         int row = 10;
         for (const auto& l : usbLog) { at(row++, 4); printf("%.74s", l.c_str()); }
         at(40, 4); printf("%s", usbProgress.c_str());

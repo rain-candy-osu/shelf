@@ -158,9 +158,7 @@ int main() {
                     else if (sel == 13) { if (!runConfig(pad)) break; continue; }
                     else status = "Not built yet";
                 }
-                else if (count && !items[sel].dir && items[sel].name.size() > 4
-                         && (!strcasecmp(items[sel].name.c_str() + items[sel].name.size() - 4, ".nsp")
-                             || !strcasecmp(items[sel].name.c_str() + items[sel].name.size() - 4, ".nsz"))) {
+                else if (count && !items[sel].dir && isPackageName(items[sel].name)) {
                     if (!runInstall(pad, cwd + items[sel].name)) break;
                     continue;
                 }
