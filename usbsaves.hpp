@@ -8,9 +8,9 @@ struct SavesStorage final : haze::FileSystemProxyImpl {
     std::map<std::string, std::map<std::string, Save>> users;  // user folder -> game folder -> save
 
     explicit SavesStorage(const std::vector<Save>& saves) {
-        std::map<std::string, std::string> folders;  // uid -> folder, so equal nicknames stay apart
+        std::map<std::string, std::string> folders;  // owner -> folder, so equal nicknames stay apart
         for (const Save& s : saves) {
-            std::string uid((const char*)&s.uid, sizeof s.uid);
+            std::string uid = std::string((const char*)&s.uid, sizeof s.uid) + s.user;  // device and BCAT share an empty uid
             if (!folders.count(uid)) {
                 std::string name = safeName(s.user);
                 while (users.count(name)) name += " (2)";
