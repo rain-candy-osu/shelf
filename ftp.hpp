@@ -20,6 +20,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "copy.hpp"
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
@@ -32,6 +33,23 @@ class FtpServer {
     std::thread acceptor;
     std::mutex lock;
     std::deque<std::string> lines;
+    // Transfers running at the same time share one progress count.
+    std::atomic<long long> moved{0};
+    long long expected = 0;
+    int running = 0;
+    bool sizeUnknown = false;
+    std::chrono::steady_clock::time_point began;
+
+    void begin(long long size) {  // -1: not known
+        std::lock_guard<std::mutex> g(lock);
+        if (!running++) moved = 0, expected = 0, sizeUnknown = false, began = std::chrono::steady_clock::now();
+        if (size < 0) sizeUnknown = true;
+        else expected += size;
+    }
+    void end() {
+        std::lock_guard<std::mutex> g(lock);
+        running--;
+    }
 
     void note(const std::string& s) {
         std::lock_guard<std::mutex> g(lock);
@@ -112,7 +130,7 @@ class FtpServer {
         uint32_t peer;
         bool user = false, in = false;
         std::string cwd = "/", from, buffer;
-        long long rest = 0;
+        long long rest = 0, announced = -1;  // announced: upload size from ALLO
     };
 
     bool reply(Session& s, const std::string& text) {
@@ -185,12 +203,16 @@ class FtpServer {
         int fd = openData(s);
         if (fd >= 0) {
             note("Sending " + virt);
+            struct stat st;
+            begin(!stat((root + virt).c_str(), &st) ? std::max(0LL, (long long)st.st_size - s.rest) : -1);
             std::vector<char> buf(CHUNK);
             bool ok = true;
             size_t n;
-            while (ok && (n = fread(buf.data(), 1, buf.size(), f)) > 0) ok = sendAll(fd, buf.data(), n);
+            while (ok && (n = fread(buf.data(), 1, buf.size(), f)) > 0)
+                if ((ok = sendAll(fd, buf.data(), n))) moved += n;
             if (ferror(f)) { ok = false; note("Reading the SD card failed"); }
             hangUp(fd);
+            end();
             reply(s, ok ? "226 Done" : "426 Transfer stopped");
             note((ok ? "Sent " : "Stopped sending ") + virt);
         }
@@ -201,21 +223,31 @@ class FtpServer {
     // Resumed and appended uploads write to the file itself.
     void upload(Session& s, const std::string& virt, bool append) {
         std::string path = root + virt, target = append || s.rest ? path : path + ".partial";
+        struct stat old;
+        // Continuing now would add the new file's end to the old file.
+        if (target == path && !stat((path + ".partial").c_str(), &old)) {
+            reply(s, "550 An earlier upload broke off. Send the whole file again.");
+            return;
+        }
+        uint64_t at = !append ? s.rest : !stat(path.c_str(), &old) ? old.st_size : 0;
         FILE* f = fopen(target.c_str(), append ? "ab" : s.rest ? "r+b" : "wb");
         if (!f || (s.rest && fseeko(f, s.rest, SEEK_SET))) { if (f) fclose(f); reply(s, "550 Cannot write that file"); return; }
         int fd = openData(s);
         bool ok = fd >= 0, full = false;
         if (ok) {
             note("Receiving " + virt);
+            begin(s.announced);
             std::vector<char> buf(CHUNK);
             ssize_t n = -1;
             while (wait(fd, POLLIN, 60) && (n = recv(fd, buf.data(), buf.size(), 0)) > 0)
-                if (fwrite(buf.data(), 1, n, f) != (size_t)n) { full = true; break; }
+                if (!bigWrite(f, target, at, buf.data(), n)) { full = true; break; }
+                else moved += n;
             ok = n == 0;
             if (n < 0 && !full) note("Receive failed: " + std::string(strerror(errno)));
             close(fd);
+            end();
         }
-        if (fclose(f)) { ok = false; full = true; }
+        if (!f || fclose(f)) { ok = false; full = true; }
         if (ok && target != path) {
             struct stat st;
             if (!stat(path.c_str(), &st)) unlink(path.c_str());
@@ -268,9 +300,10 @@ class FtpServer {
             else strftime(text, sizeof text, "%Y%m%d%H%M%S", gmtime(&st.st_mtime));
             return reply(s, std::string("213 ") + text);
         }
+        else if (cmd == "ALLO") { s.announced = std::max(-1LL, atoll(arg.c_str())); return reply(s, "200 OK"); }
         else if (cmd == "REST") { s.rest = atoll(arg.c_str()); if (s.rest < 0) s.rest = 0; return reply(s, "350 OK"); }
         else if (cmd == "RETR") { download(s, virt); s.rest = 0; }
-        else if (cmd == "STOR" || cmd == "APPE") { upload(s, virt, cmd == "APPE"); s.rest = 0; }
+        else if (cmd == "STOR" || cmd == "APPE") { upload(s, virt, cmd == "APPE"); s.rest = 0; s.announced = -1; }
         else if (cmd == "DELE") { bool ok = change && !unlink(path.c_str()); if (ok) note("Deleted " + virt); return reply(s, ok ? "250 Deleted" : "550 Cannot delete"); }
         else if (cmd == "RMD") { bool ok = change && !rmdir(path.c_str()); if (ok) note("Deleted " + virt); return reply(s, ok ? "250 Deleted" : "550 Folder not empty?"); }
         else if (cmd == "MKD") return reply(s, !mkdir(path.c_str(), 0777) ? "257 \"" + virt + "\" created" : "550 Cannot create");
@@ -366,6 +399,12 @@ public:
         listener = -1;
     }
     ~FtpServer() { stop(); }
+    struct Progress { long long done, total; bool running; double seconds; };  // total 0: not known
+    Progress progress() {
+        std::lock_guard<std::mutex> g(lock);
+        std::chrono::duration<double> took = std::chrono::steady_clock::now() - began;
+        return {moved, sizeUnknown ? 0 : expected, running > 0, took.count()};
+    }
     std::deque<std::string> log() {
         std::lock_guard<std::mutex> g(lock);
         return lines;

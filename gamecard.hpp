@@ -88,10 +88,7 @@ static bool runCard(PadState& pad) {
                 appletSetMediaPlaybackState(false);
                 appletUnlockExit();
             } else {
-                std::string name = "Game card";
-                for (const auto& f : card.files)
-                    if (f.first.size() > 4 && !f.first.compare(f.first.size() - 4, 4, ".tik")) name += " " + f.first.substr(0, 16);
-                status = saveStream(dumpsFolder() + name + ".nsp", card.size, read);
+                status = saveStream(dumpsFolder() + cardName(card.files) + ".nsp", card.size, read);
                 if (status.empty()) status = "Dumped to " + dumpsFolder().substr(5);
             }
         }

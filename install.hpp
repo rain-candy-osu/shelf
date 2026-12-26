@@ -371,11 +371,11 @@ static std::string installTitles(FILE* f, const std::vector<PfsFile>& files, Ncm
     std::string error;
     for (const auto& r : results) {
         if (r.second == "Installed.") ok++;
-        else if (error.empty()) error = r.second;
+        else if (error.empty() || r.second.rfind("Cancelled", 0) == 0) error = r.second;
     }
     if (ok == metas.size()) return "Installed.";
     if (metas.size() == 1) return error;
-    return std::to_string(ok) + " of " + std::to_string(metas.size()) + " titles installed. " + error;
+    return titlesStatus(ok, metas.size(), error);
 }
 
 // Returns "Installed." or why it was not. Closes f.

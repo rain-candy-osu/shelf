@@ -65,10 +65,11 @@ static std::string backupSave(const Save& s) {
     std::string partial = dir + ".partial";
 
     // Only a fully copied backup loses the .partial suffix.
-    bool ok = mkdir(partial.c_str(), 0777) == 0
-           && copyTree("save:/", partial + "/")
-           && rename(partial.c_str(), dir.c_str()) == 0;
-    std::string error = strerror(errno);
+    bool ok = mkdir(partial.c_str(), 0777) == 0 && copyTree("save:/", partial + "/");
+    std::string error = ok ? "" : strerror(errno);
+    // Some SD cards leave non-English names out of folder listings, and a restore would then drop those files.
+    if (ok && treeSize(partial) != treeSize("save:/")) ok = false, error = "the SD card hides some file names";
+    if (ok && rename(partial.c_str(), dir.c_str())) ok = false, error = strerror(errno);
     fsdevUnmountDevice("save");
     return ok ? "Backed up to " + dir.substr(5) : "Backup FAILED (" + error + "). Do not rely on it.";
 }
@@ -154,33 +155,33 @@ static std::string pickBackup(PadState& pad, const Save& s) {
 }
 
 // Nothing reaches the save until the single commit at the end, so a failure leaves it as it was.
+// A zip is unpacked straight into the save: the SD card can leave names out of listings, so a copy there loses files.
 // shortcut: a save bigger than its journal fails to restore, commit in chunks if users hit that.
-static std::string restoreSave(const Save& s, std::string from) {
-    if (hasExt(from, ".zip")) {  // unpack first, so a bad zip never reaches the save
-        const std::string tmp = "sdmc:/shelf/restore.tmp/";
-        mkdir("sdmc:/shelf", 0777);
-        removeContents(tmp);
-        mkdir(tmp.c_str(), 0777);
-        std::string error = extractArchive(from, tmp, ".dbi_");
-        if (!error.empty()) return error + " Nothing was changed.";
-        from = tmp;
-    }
-    DIR* d = opendir(from.c_str());
+static bool isEmptyDir(const std::string& path) {
+    DIR* d = opendir(path.c_str());
     bool empty = !d || !readdir(d);
     if (d) closedir(d);
-    if (empty) return "That backup is empty or unreadable. Nothing was changed.";
+    return empty;
+}
+
+static std::string restoreSave(const Save& s, const std::string& from) {
+    bool zip = hasExt(from, ".zip");
+    if (!zip && isEmptyDir(from)) return "That backup is empty or unreadable. Nothing was changed.";
 
     std::string safety = backupSave(s);
     if (safety.rfind("Backed up", 0) != 0) return "Could not back up the current save. Nothing was changed.";
 
     if (!mountSave(s, false))
         return "Could not open the save. Close the game and try again.";
-    bool ok = removeContents("save:/") && copyTree(from, "save:/")
-           && R_SUCCEEDED(fsdevCommitDevice("save"));
-    std::string error = strerror(errno);
+    std::string error;
+    if (!removeContents("save:/")) error = strerror(errno);
+    else if (zip) error = extractArchive(from, "save:/", ".dbi_");
+    else if (!copyTree(from, "save:/")) error = strerror(errno);
+    if (error.empty() && isEmptyDir("save:/")) error = "That backup is empty.";
+    if (error.empty() && R_FAILED(fsdevCommitDevice("save"))) error = "Could not commit.";
     fsdevUnmountDevice("save");  // discards anything not committed
-    return ok ? "Restored. The previous save is in /shelf/saves/."
-              : "Restore FAILED (" + error + "). The save was not committed.";
+    return error.empty() ? "Restored. The previous save is in /shelf/saves/."
+                         : "Restore FAILED (" + error + "). The save was not committed.";
 }
 
 // Account, device and BCAT saves. The account service must be open.
@@ -269,8 +270,6 @@ static bool runSaves(PadState& pad) {
             if (pass) {
                 appletLockExit();  // do not let HOME close the app mid-write
                 status = from.empty() ? backupSave(saves[sel]) : restoreSave(saves[sel], from);
-                removeContents("sdmc:/shelf/restore.tmp/");
-                rmdir("sdmc:/shelf/restore.tmp");
                 appletUnlockExit();
             }
             frame("Save backup (" + std::to_string(count) + " found)");

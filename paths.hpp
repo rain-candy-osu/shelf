@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <cstdio>
 #include <strings.h>
 #include <cstring>
@@ -49,6 +50,21 @@ inline bool hasExt(const std::string& name, const char* ext) {
 
 inline bool isPackageName(const std::string& n) {
     return hasExt(n, ".nsp") || hasExt(n, ".nsz") || hasExt(n, ".xci") || hasExt(n, ".xcz");
+}
+
+// A game card dump's name. The ids keep two cards from getting the same one.
+inline std::string cardName(const std::vector<std::pair<std::string, uint64_t>>& files) {
+    std::string name = "Game card";
+    for (const auto& f : files) if (hasExt(f.first, ".tik")) name += " " + f.first.substr(0, 16);
+    if (name == "Game card")  // most cards carry no ticket
+        for (const auto& f : files) if (hasExt(f.first, ".cnmt.nca")) return name + " " + f.first.substr(0, 16);
+    return name;
+}
+
+// The result line for a package with several titles. runQueue stops on a line that starts with "Cancelled".
+inline std::string titlesStatus(size_t ok, size_t total, const std::string& error) {
+    std::string count = std::to_string(ok) + " of " + std::to_string(total) + " titles installed.";
+    return error.rfind("Cancelled", 0) == 0 ? "Cancelled. " + count : count + " " + error;
 }
 
 // Runs every item once. Ones that need their base game are retried after the others, so order does not matter.

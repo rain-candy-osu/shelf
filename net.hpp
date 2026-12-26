@@ -34,6 +34,7 @@ inline std::vector<Link> htmlLinks(const std::string& page, const std::string& b
         size_t end = page.find(quote, ++at);
         if (end == std::string::npos) break;
         std::string href = page.substr(at, end - at), url;
+        for (size_t amp = 0; (amp = href.find("&amp;", amp)) != std::string::npos; amp++) href.erase(amp + 1, 4);
         if (href.empty() || href[0] == '?' || href[0] == '#') continue;
         if (href.find("://") != std::string::npos) url = href;
         else if (href[0] == '/') url = base.substr(0, host) + href;

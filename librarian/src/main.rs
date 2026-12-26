@@ -353,7 +353,7 @@ impl App {
         let mut change = None;
         let mut touched = false;
         ui.horizontal(|ui| {
-            let mut all = ticked == q.items.len();
+            let mut all = q.items.iter().all(|i| i.checked);
             if ui.checkbox(&mut all, format!("{ticked} of {} ticked, {}", q.items.len(), format_size(ticked_size))).changed() {
                 q.items.iter_mut().for_each(|i| i.checked = all);
                 touched = true;

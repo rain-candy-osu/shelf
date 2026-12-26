@@ -26,6 +26,9 @@ static bool runFtp(PadState& pad) {
     appletSetMediaPlaybackState(true);  // no auto-sleep
 
     bool quit = false;
+    u64 seenTick = armGetSystemTick();
+    long long seenDone = 0;
+    double current = 0;
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
@@ -45,7 +48,18 @@ static bool runFtp(PadState& pad) {
         }
         int line = 12;
         for (const auto& l : server.log()) { at(line++, 4); printf("%.74s", l.c_str()); }
-        at(42, 4); printf("B - stop and go back, (+) - exit");
+        FtpServer::Progress p = server.progress();
+        if (!p.running || p.done < seenDone) seenDone = 0, current = 0, seenTick = armGetSystemTick();
+        if (p.running) {
+            if (secondsSince(seenTick) >= 0.5) {
+                current = (p.done - seenDone) / secondsSince(seenTick);
+                seenDone = p.done;
+                seenTick = armGetSystemTick();
+            }
+            if (p.total) drawProgress(p.done, p.total, p.seconds, current);
+            else { at(41, 3); printf("%s, %.1f MB/sec", progressText(p.done, 0, 0, 0).c_str(), current / (1 << 20)); }
+        }
+        at(43, 4); printf("B - stop and go back, (+) - exit");
         consoleUpdate(NULL);
     }
 

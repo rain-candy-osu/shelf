@@ -5,6 +5,7 @@
 #include <vector>
 #include <sys/stat.h>
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <strings.h>
 #include <string>
@@ -22,6 +23,26 @@ inline std::string safeName(std::string s) {
     return s.empty() ? "unnamed" : s;
 }
 
+// FAT32 cards cannot hold a file over 4 GB. The console keeps a bigger one as a folder of parts this size.
+inline uint64_t fatLimit = 0xFFFF0000;  // only the tests change it
+// Set on the console: turns a closed file into a split one, which can then keep growing.
+inline bool (*splitBig)(const std::string& path) = nullptr;
+
+// fwrite at offset `at`, splitting the file when it fills the first part. f is reopened, and null if that failed.
+inline bool bigWrite(FILE*& f, const std::string& path, uint64_t& at, const void* data, size_t n) {
+    const char* from = (const char*)data;
+    if (splitBig && at < fatLimit && at + n >= fatLimit) {
+        size_t head = fatLimit - at;
+        if (fwrite(from, 1, head, f) != head) return false;
+        int closed = fclose(f);
+        f = nullptr;
+        if (closed || !splitBig(path) || !(f = fopen(path.c_str(), "r+b")) || fseeko(f, fatLimit, SEEK_SET)) return false;
+        from += head, at += head, n -= head;
+    }
+    at += n;
+    return fwrite(from, 1, n, f) == n;
+}
+
 // Set to watch a copy. It is given each chunk size and returns false to stop.
 inline bool (*copyTick)(size_t) = nullptr;
 
@@ -32,11 +53,12 @@ inline bool copyFile(const std::string& src, const std::string& dst) {
     if (!out) { fclose(in); return false; }
     static char buf[64 * 1024];
     size_t n;
+    uint64_t at = 0;
     bool ok = true;
-    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, n, out) == n && (!copyTick || copyTick(n));
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = bigWrite(out, dst, at, buf, n) && (!copyTick || copyTick(n));
     ok = ok && !ferror(in);
     fclose(in);
-    return fclose(out) == 0 && ok;
+    return out && fclose(out) == 0 && ok;
 }
 
 // Copies the contents of src into the existing folder dst. Both end in '/'. Stops at the first error.

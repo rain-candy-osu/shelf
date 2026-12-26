@@ -11,6 +11,7 @@
 #include <vector>
 #include "paths.hpp"
 #include "config.hpp"
+#include "copy.hpp"
 
 static const std::string ROOT = "sdmc:/";
 constexpr int ROWS = 33;
@@ -98,6 +99,17 @@ static std::vector<Entry> list(const std::string& path, std::string& status) {
     return out;
 }
 
+// The console's split file is a folder marked as one file, holding parts named 00, 01 and so on.
+static bool splitFat(const std::string& path) {
+    struct stat st;
+    if (stat(path.c_str(), &st)) return false;
+    if ((u64)st.st_size != fatLimit) return true;  // already split, so it is bigger than one part
+    std::string dir = path + ".split";
+    if (mkdir(dir.c_str(), 0777)) return false;
+    if (rename(path.c_str(), (dir + "/00").c_str())) { rmdir(dir.c_str()); return false; }
+    return R_SUCCEEDED(fsdevSetConcatenationFileAttribute(dir.c_str())) && !rename(dir.c_str(), path.c_str());
+}
+
 #include "job.hpp"
 #include "apps.hpp"
 #include "saves.hpp"
@@ -126,6 +138,7 @@ static bool shown(int i) {
 #include "configui.hpp"
 
 int main() {
+    splitBig = splitFat;
     consoleInit(NULL);
     nsInitialize();
     psmInitialize();

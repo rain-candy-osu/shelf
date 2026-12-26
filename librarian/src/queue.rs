@@ -116,6 +116,15 @@ impl Shared {
         }
     }
 
+    /// A saved file that is not there now, say on an unplugged drive, stays in the list.
+    fn keep_missing(&self, path: &Path, before: usize) {
+        let mut q = self.lock();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if q.items.len() == before && is_package(path) && !path.exists() && q.find(&name).is_none() {
+            q.items.push(Item { name, path: path.to_owned(), size: 0, checked: true, ranges: BTreeMap::new(), sent: 0, error: Some("File not found".into()), result: None });
+        }
+    }
+
     fn add_file(&self, path: PathBuf) {
         let path = std::path::absolute(&path).unwrap_or(path);
         let size = match fs::metadata(&path) {
@@ -129,7 +138,9 @@ impl Shared {
         }
         // The console asks for files by name alone, so a second one could not be told apart.
         if let Some(old) = q.find(&name) {
-            if old.path != path {
+            if old.path == path {
+                (old.size, old.error) = (size, None);  // it may have been missing until now
+            } else {
                 let line = format!("Skipped, same name as {}: {}", old.path.display(), path.display());
                 q.log(line);
             }
@@ -213,6 +224,7 @@ impl Shared {
             let Some(path) = entry["path"].as_str().map(PathBuf::from) else { continue };
             let before = self.lock().items.len();
             self.add(std::slice::from_ref(&path));
+            self.keep_missing(&path, before);
             if entry["checked"] == json!(false) {
                 self.lock().items[before..].iter_mut().for_each(|i| i.checked = false);
             }
@@ -238,7 +250,7 @@ impl Queue {
 
     /// What a console is offered, in order.
     pub fn offered(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(|i| i.checked)
+        self.items.iter().filter(|i| i.checked && i.size > 0) // a missing file has no size
     }
 
     pub fn clear(&mut self) {
@@ -319,6 +331,13 @@ mod tests {
         let loaded = Shared::default();
         loaded.load(&dir.join("list.dbi"));
         assert_eq!(names(&loaded), expected);
+        fs::rename(dir.join("b.nsp"), dir.join("away")).unwrap(); // a drive that is not plugged in
+        loaded.load(&dir.join("list.dbi"));
+        assert_eq!(names(&loaded), expected);
+        assert_eq!(loaded.lock().offered().count(), 0); // b is missing, a is unticked
+        fs::rename(dir.join("away"), dir.join("b.nsp")).unwrap();
+        loaded.add(std::slice::from_ref(&dir.join("b.nsp")));
+        assert_eq!(loaded.lock().offered().count(), 1);
         loaded.load(&dir.join("b.nsp")); // not a preset: the list stays
         assert_eq!(names(&loaded), expected);
         fs::remove_dir_all(dir).unwrap();

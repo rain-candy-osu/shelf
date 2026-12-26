@@ -1,7 +1,7 @@
 import ftplib, io, os, subprocess, tempfile, time
 
 root = tempfile.mkdtemp()
-server = subprocess.Popen(["./ftp_host", root])
+server = subprocess.Popen(["./ftp_host", root], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 time.sleep(0.3)
 
 def client(password="pw"):
@@ -15,6 +15,11 @@ def get(f, name, rest=None):
     f.retrbinary("RETR " + name, out.write, rest=rest)
     return out.getvalue()
 
+def progress():
+    server.stdin.write("\n")
+    server.stdin.flush()
+    return tuple(map(int, server.stdout.readline().split()))
+
 try:
     try:
         client("nope")
@@ -26,7 +31,12 @@ try:
     a.mkd("dir with space")
     a.cwd("dir with space")
     a.storbinary("STOR f.bin", io.BytesIO(data))
+    assert progress() == (len(data), 0, 0)  # an upload of unannounced size
+    a.voidcmd("ALLO %d" % len(data))
+    a.storbinary("STOR f.bin", io.BytesIO(data))
+    assert progress() == (len(data), len(data), 0)
     assert get(b, "/dir with space/f.bin") == data
+    assert progress() == (len(data), len(data), 0)
     assert get(a, "f.bin", rest=1000) == data[1000:]
     a.storbinary("STOR f.bin", io.BytesIO(data[500:]), rest=500)  # resume
     assert get(a, "f.bin") == data

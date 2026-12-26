@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdlib>
+#include <clocale>
 #include <cstring>
 #include "copy.hpp"
 #include "paths.hpp"
@@ -62,6 +63,7 @@ static int netClient(const std::string& url) {
 }
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
 int main(int argc, char** argv) {
+    setlocale(LC_CTYPE, "C.UTF-8");  // the console starts like this, a PC does not
     if (argc > 1 && std::string(argv[1]) == "backend") return backendClient();
     if (argc > 2 && std::string(argv[1]) == "net") return netClient(argv[2]);
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
@@ -241,6 +243,34 @@ int main(int argc, char** argv) {
     assert(!system("rm -rf t_z/out && mkdir t_z/out && python3 -c \"import zipfile;zipfile.ZipFile('t_z/evil.zip','w').writestr('../x','1')\""));
     assert(!extractArchive("t_z/evil.zip", "t_z/out/").empty());
     assert(!system("test ! -e t_z/x && rm -rf t_z"));
+    // Non-English names come out, with or without the zip's UTF-8 flag.
+    assert(!system("rm -rf t_u && mkdir -p t_u/a t_u/b && python3 -c \""
+                   "import zipfile;z=zipfile.ZipFile('t_u/z.zip','w');[z.writestr(n,'x') for n in ['plain','caf\\u00e9','\\u65e5\\u672c']];z.close();"
+                   "d=bytearray(open('t_u/z.zip','rb').read());"
+                   "[d.__setitem__(i+o+1,d[i+o+1]&~8) for s,o in ((b'PK\\x03\\x04',6),(b'PK\\x01\\x02',8)) for i in range(len(d)) if d[i:i+4]==s];"
+                   "open('t_u/n.zip','wb').write(d)\""));
+    assert(extractArchive("t_u/z.zip", "t_u/a/").empty() && extractArchive("t_u/n.zip", "t_u/b/").empty());
+    assert(treeSize("t_u/a") == 3 && treeSize("t_u/b") == 3);
+    setlocale(LC_CTYPE, "C");  // a name that cannot be read is an error, never a silent skip
+    assert(!system("rm -rf t_u/a && mkdir t_u/a"));
+    assert(!extractArchive("t_u/z.zip", "t_u/a/").empty());
+    setlocale(LC_CTYPE, "C.UTF-8");
+    assert(!system("rm -rf t_u"));
+
+    // A write that fills the first part splits the file once, and nothing is lost or repeated.
+    static int splits;
+    splitBig = [](const std::string&) { splits++; return true; };
+    fatLimit = 10;
+    assert(!system("printf abcdefghijklmnopqrstuvwxy > t_big"));
+    assert(copyFile("t_big", "t_big2") && splits == 1 && !system("cmp t_big t_big2"));
+    splitBig = nullptr, fatLimit = 0xFFFF0000;
+    remove("t_big"), remove("t_big2");
+
+    assert(cardName({{"ab.cnmt.nca", 1}, {"0123456789abcdef0000000000000000.tik", 1}}) == "Game card 0123456789abcdef");
+    assert(cardName({{"x.nca", 1}, {"fedcba9876543210ffffffffffffffff.cnmt.nca", 1}}) == "Game card fedcba9876543210");
+    assert(titlesStatus(1, 2, "Cancelled. Nothing was installed.") == "Cancelled. 1 of 2 titles installed.");
+    assert(titlesStatus(0, 2, "Writing failed.") == "0 of 2 titles installed. Writing failed.");
+
     assert(dbiSavesFolder("missing") == "sdmc:/switch/DBI/saves/");
 
     assert(joinLines(splitLines("a\r\nb\n")) == "a\r\nb\n" && splitLines("a\r\nb\n").size() == 3);
@@ -268,6 +298,8 @@ int main(int argc, char** argv) {
     auto links = htmlLinks("<a href=\"../\">up</a><a href=\"?C=M\">s</a><a href='My%20Game.nsp'>g</a><a href=\"sub/\">d</a>"
                            "<a href=\"http://other/x.nsp\">o</a><a href=\"/dir/b.xci\">b</a>", "http://h/dir/");
     assert(links.size() == 3 && links[0].name == "My Game.nsp" && links[1].dir && links[2].url == "http://h/dir/b.xci");
+    links = htmlLinks("<a href=\"Tom%20&amp;%20Jerry.nsp\">t</a>", "http://h/dir/");
+    assert(links.size() == 1 && links[0].name == "Tom & Jerry.nsp" && links[0].url == "http://h/dir/Tom%20&%20Jerry.nsp");
     auto listed = urlList("http://h/a.nsp\r\n# note\nhttp://h/id/9#Nice%20name.nsp\n");
     assert(listed.size() == 2 && listed[1].name == "Nice name.nsp" && listed[1].url == "http://h/id/9");
 
