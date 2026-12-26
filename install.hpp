@@ -62,7 +62,8 @@ static bool dropBrokenContent(NcmContentStorage& cs, const NcmContentId& id) {
     struct stat st;
     if (strncmp(path, prefix, strlen(prefix))) return false;
     std::string file = std::string("sdmc:/Nintendo/Contents/") + (path + strlen(prefix));
-    if (stat(file.c_str(), &st) || !S_ISDIR(st.st_mode)) return false;
+    // Marking the wrong folder hides everything in it, so only ever touch a content file.
+    if (file.size() < 4 || file.compare(file.size() - 4, 4, ".nca") || stat(file.c_str(), &st) || !S_ISDIR(st.st_mode)) return false;
     return R_SUCCEEDED(fsdevSetConcatenationFileAttribute(file.c_str())) && R_SUCCEEDED(ncmContentStorageDelete(&cs, &id));
 }
 
