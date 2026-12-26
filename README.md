@@ -1,5 +1,7 @@
 # Shelf
 
+<img width="1280" height="720" alt="shelf-screenshot" src="https://github.com/user-attachments/assets/01447047-7dd6-460d-a962-bf5ebfa0368a" />
+
 A free, open-source package installer and file manager for Nintendo Switch consoles running Atmosphère, with
 **Librarian**, its companion app for your computer.
 
