@@ -8,6 +8,7 @@
 #include "nspstream.hpp"
 #include "records.hpp"
 #include "ncz.hpp"
+#include "tickets.hpp"
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
 int main() {
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
@@ -140,6 +141,14 @@ int main() {
         for (size_t p = 0; p < pkg.size(); p += step) assert(s.feed(&pkg[p], std::min(step, pkg.size() - p)));
         assert(s.done() && got == (step == 1 ? "ax;ay;bz;" : "axy;bz;"));
     }
+    std::vector<uint8_t> tik(0x2C0), cert(0x700);
+    assert(isTicketFile("ab.tik") && isTicketFile("ab.cert") && !isTicketFile("ab.nca"));
+    assert(checkTickets({}).empty());
+    assert(checkTickets({{"ab.tik", tik}, {"ab.cert", cert}}).empty());
+    assert(!checkTickets({{"ab.tik", tik}}).empty());                       // no certificate
+    assert(!checkTickets({{"ab.tik", tik}, {"cd.cert", cert}}).empty());    // someone else's
+    assert(!checkTickets({{"ab.tik", {1, 2}}, {"ab.cert", cert}}).empty()); // cut short
+
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));
 }

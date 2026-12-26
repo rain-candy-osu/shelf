@@ -1,10 +1,11 @@
 #pragma once
-// Installs a base game, update or add-on from an NSP to the SD card. No tickets
-// and no signature patching. Included by main.cpp after frame().
+// Installs a base game, update or add-on from an NSP to the SD card or system
+// memory, with its tickets. No signature patching. Included by main.cpp after frame().
 #include "pfs0.hpp"
 #include <memory>
 #include "records.hpp"
 #include "ncz.hpp"
+#include "tickets.hpp"
 
 // AES-CTR: first half of the counter comes from the section, second half is the block number.
 static void nczCrypt(const NczSection& s, u64 offset, u8* data, size_t len) {
@@ -84,7 +85,12 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
     u8 got[32];
     sha256ContextGetHash(&sha, got);
     if (error.empty() && memcmp(got, hash ? hash : id.c, hash ? 32 : 16)) error = "Hash mismatch: the NSP is damaged or modified.";
-    if (error.empty() && R_FAILED(ncmContentStorageRegister(&cs, &id, &ph))) error = "Cannot register the content.";
+    if (error.empty()) {
+        Result rc = ncmContentStorageRegister(&cs, &id, &ph);
+        char text[64];
+        snprintf(text, sizeof text, "Cannot register content file %d (0x%x).", (int)added.size() + 1, rc);
+        if (R_FAILED(rc)) error = text;
+    }
     if (error.empty()) added.push_back(id);
     else ncmContentStorageDeletePlaceHolder(&cs, &ph);
     return error;
@@ -167,21 +173,49 @@ static void removeOld(NcmContentStorage& cs, NcmContentMetaDatabase& db, const M
     for (const auto& info : infos) ncmContentStorageDelete(&cs, &info.content_id);
 }
 
+// Hands every ticket to the console, which checks the signatures itself (es command 1, not wrapped by libnx).
+static std::string importTickets(const TicketFiles& files) {
+    Service es;
+    if (files.empty()) return "";
+    if (R_FAILED(smGetService(&es, "es"))) return "Cannot open the ticket service.";
+    Result rc = 0;
+    for (const auto& [name, tik] : files) {
+        if (!endsWith(name, ".tik")) continue;
+        const std::vector<u8>& cert = files.at(certName(name));  // checkTickets() made sure it is there
+        rc = serviceDispatch(&es, 1,
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In, SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+            .buffers = { { tik.data(), tik.size() }, { cert.data(), cert.size() } });
+        if (R_FAILED(rc)) break;
+    }
+    serviceClose(&es);
+    char text[64];
+    snprintf(text, sizeof text, "The console refused the ticket (0x%x).", rc);
+    return R_FAILED(rc) ? text : "";
+}
+
 static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmContentStorage& cs,
                               NcmContentMetaDatabase& db, std::vector<NcmContentId>& added,
-                              u64 staged = 0) {  // staged: bytes already written for this package
+                              u64 staged = 0,  // staged: bytes already written for this package
+                              TicketFiles tickets = {}) {  // read from f when there is one
     const PfsFile* meta = nullptr;
     u64 total = 0;
     for (const auto& file : files) {
         total += file.size;
-        if (file.name.size() > 4 && file.name.substr(file.name.size() - 4) == ".tik")
-            return "This NSP needs a ticket, which Shelf does not support.";
+        if (f && isTicketFile(file.name)) {
+            if (file.size > TICKET_FILE_MAX) return "The ticket is damaged.";
+            std::vector<u8>& data = tickets[file.name];
+            data.resize(file.size);
+            if (fseeko(f, file.offset, SEEK_SET) || fread(data.data(), 1, data.size(), f) != data.size())
+                return "Cannot read the ticket.";
+        }
         if (file.name.size() == 41 && file.name.substr(32) == ".cnmt.nca") {
             if (meta) return "Multi-title NSPs are not supported.";
             meta = &file;
         }
     }
     if (!meta) return "No content metadata in this NSP.";
+    std::string badTicket = checkTickets(tickets);
+    if (!badTicket.empty()) return badTicket;
     u64 reserve = installTarget == NcmStorageId_BuiltInUser ? 512ULL << 20 : 0;
     s64 free = 0;
     if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free + staged < total + reserve)
@@ -280,6 +314,8 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
     NcmContentMetaKey key = keyOf(add);
     bool exists = true;
     if (R_FAILED(ncmContentMetaDatabaseHas(&db, &exists, &key)) || exists) return "A database entry already exists.";
+    error = importTickets(tickets);
+    if (!error.empty()) return error;
     bool stored = R_SUCCEEDED(ncmContentMetaDatabaseSet(&db, &key, data.data(), data.size()))
                && R_SUCCEEDED(ncmContentMetaDatabaseCommit(&db));
     bool listed = stored && writeRecord(app, next, !now.empty());

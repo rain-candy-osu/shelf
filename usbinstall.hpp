@@ -12,6 +12,7 @@ struct Stage {
     bool writing = false, has = false, keep = false;
     u64 received = 0, staged = 0;
     std::string name, error;
+    TicketFiles tickets;
 
     ~Stage() {
         if (writing) ncmContentStorageDeletePlaceHolder(&cs, &ph);
@@ -27,7 +28,7 @@ struct Stage {
             for (const auto& f : files) {
                 total += f.size;
                 std::string ext = f.name.size() > 4 ? f.name.substr(f.name.size() - 4) : "";
-                if (ext == ".tik") return fail("This NSP needs a ticket, which Shelf does not support.");
+                if (isTicketFile(f.name) && f.size > TICKET_FILE_MAX) return fail("The ticket is damaged.");
                 if (ext == ".ncz") return fail("Copy compressed packages to shelf/inbox instead.");
             }
             s64 free = 0;
@@ -37,6 +38,11 @@ struct Stage {
             return true;
         };
         stream.onData = [this](const PfsFile& f, uint64_t at, const uint8_t* data, size_t n) {
+            if (isTicketFile(f.name)) {
+                std::vector<u8>& file = tickets[f.name];
+                file.insert(file.end(), data, data + n);
+                return true;
+            }
             if (f.name.size() < 36 || f.name.substr(f.name.size() - 4) != ".nca") return true;
             if (at == 0) {
                 for (int i = 0; i < 16; i++) {
@@ -141,7 +147,7 @@ struct InstallStorage final : haze::FileSystemProxyImpl {
 static std::string finishStage(Stage& s) {
     NcmContentMetaDatabase db;
     if (R_FAILED(ncmOpenContentMetaDatabase(&db, installTarget))) return "Cannot open the database.";
-    std::string status = installNsp(nullptr, s.stream.files, s.cs, db, s.added, s.staged);
+    std::string status = installNsp(nullptr, s.stream.files, s.cs, db, s.added, s.staged, s.tickets);
     ncmContentMetaDatabaseClose(&db);
     s.keep = status.empty();  // otherwise the destructor removes the contents
     return status.empty() ? "Installed." : status;
