@@ -53,6 +53,19 @@ static const PfsFile* findFile(const std::vector<PfsFile>& files, const std::str
     return nullptr;
 }
 
+// A content file on the SD card is a folder of parts marked as one file. Without that mark it is in the way.
+static bool dropBrokenContent(NcmContentStorage& cs, const NcmContentId& id) {
+    char path[FS_MAX_PATH] = {};
+    if (R_FAILED(ncmContentStorageGetPath(&cs, path, sizeof path, &id))) return false;
+    // shortcut: assumes the usual Nintendo folder, so an emuMMC with its own is not repaired.
+    const char* prefix = "@SdCardContent://";
+    struct stat st;
+    if (strncmp(path, prefix, strlen(prefix))) return false;
+    std::string file = std::string("sdmc:/Nintendo/Contents/") + (path + strlen(prefix));
+    if (stat(file.c_str(), &st) || !S_ISDIR(st.st_mode)) return false;
+    return R_SUCCEEDED(fsdevSetConcatenationFileAttribute(file.c_str())) && R_SUCCEEDED(ncmContentStorageDelete(&cs, &id));
+}
+
 // Streams one NCA into a placeholder, checks its SHA-256, then registers it.
 // hash is the full expected hash, or null to compare only the half that forms the content id.
 static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmContentStorage& cs, const NcmContentId& id,
@@ -91,6 +104,8 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
     if (error.empty() && memcmp(got, hash ? hash : id.c, hash ? 32 : 16)) error = "Hash mismatch: the NSP is damaged or modified.";
     if (error.empty()) {
         Result rc = ncmContentStorageRegister(&cs, &id, &ph);
+        // "Already exists" for content the storage does not have: a leftover that lost its archive bit.
+        if (rc == 0x805 && dropBrokenContent(cs, id)) rc = ncmContentStorageRegister(&cs, &id, &ph);
         char text[64];
         snprintf(text, sizeof text, "Cannot register content file %d (0x%x).", (int)added.size() + 1, rc);
         if (R_FAILED(rc)) error = text;
