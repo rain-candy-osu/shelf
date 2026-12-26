@@ -3,6 +3,7 @@ $(error DEVKITPRO is not set)
 endif
 include $(DEVKITPRO)/libnx/switch_rules
 
+APP_VERSION := 0.27
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CXXFLAGS := -O2 -Wall -std=gnu++20 -fno-exceptions -fno-rtti $(ARCH) -D__SWITCH__ -I$(LIBNX)/include -Ilibhaze/include -I$(PORTLIBS)/include -DVERSION='"$(APP_VERSION)"'
 LDFLAGS  := -specs=$(DEVKITPRO)/libnx/switch.specs $(ARCH)
@@ -14,7 +15,6 @@ DEPSDIR  := .
 
 APP_TITLE   := Shelf
 APP_AUTHOR  := Shelf contributors
-APP_VERSION := 0.27
 NROFLAGS    := --icon=icon.jpg --nacp=shelf.nacp
 
 all: shelf.nro
