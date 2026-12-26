@@ -94,7 +94,7 @@ struct InstallStorage final : haze::FileSystemProxyImpl {
     std::unique_ptr<Stage> stage;
     std::string current;  // path of the file the computer is sending
 
-    static Result no() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    static Result no() { return REFUSED; }
     static bool isRoot(const char* p) { const char* c = strchr(p, ':'); return !c || !c[1] || !strcmp(c + 1, "/"); }
 
     const char* GetName() const override { return "shelfinstall:"; }

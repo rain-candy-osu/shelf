@@ -29,7 +29,7 @@ struct GamesStorage final : haze::FileSystemProxyImpl {
         }
     }
 
-    static Result fail() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    static Result fail() { return REFUSED; }
     static std::string leaf(const char* p) {
         const char* slash = strrchr(p, '/');
         const char* name = slash ? slash + 1 : p;

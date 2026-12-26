@@ -32,7 +32,7 @@ private:
     const Save* mounted = nullptr;
     std::map<FsDir*, std::pair<std::vector<std::string>, size_t>> lists;  // open virtual folders
 
-    static Result fail() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    static Result fail() { return REFUSED; }
 
     void close() {
         if (mounted) fsFsClose(&fs);

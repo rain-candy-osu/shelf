@@ -3,6 +3,10 @@
 #include <deque>
 #include <memory>
 #include "haze.h"
+// What Shelf's drives answer when they will not do something. It has to be a file system error: libhaze treats
+// any other kind as fatal, sends no reply and drops the session, which leaves the computer hanging.
+static constexpr Result REFUSED = MAKERESULT(2 /* fs */, 1);
+
 #include "usbsaves.hpp"
 #include "usbinstall.hpp"
 
@@ -53,7 +57,7 @@ struct AlbumStorage final : SdStorage {
     ~AlbumStorage() { fsFsClose(&album); }
     const char* GetName() const override { return name; }
     const char* GetDisplayName() const override { return label; }
-    static Result no() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    static Result no() { return REFUSED; }
     Result OpenFile(const char* p, u32 mode, FsFile* out) override {
         return mode & FsOpenMode_Write ? no() : SdStorage::OpenFile(p, mode, out);
     }
@@ -90,7 +94,7 @@ struct BisStorage final : SdStorage {
     ~BisStorage() { if (ok) fsFsClose(&bis); }
     const char* GetName() const override { return name; }
     const char* GetDisplayName() const override { return label; }
-    static Result no() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    static Result no() { return REFUSED; }
     Result OpenFile(const char* p, u32 mode, FsFile* out) override {
         return mode & FsOpenMode_Write ? no() : SdStorage::OpenFile(p, mode, out);
     }
