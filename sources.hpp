@@ -1,5 +1,5 @@
 #pragma once
-// Installing from a PC running dbibackend (or tools/shelfbackend.py) and from network sources.
+// Installing from a PC running Librarian and from network sources.
 // Included by main.cpp after install.hpp.
 #include "backend.hpp"
 #include "net.hpp"
@@ -10,7 +10,8 @@ struct Item { std::string name, url; bool dir; };
 // `enter` lists a folder and may be null. Returns false when the user asked to quit the app.
 static bool browsePackages(PadState& pad, const std::string& title, std::vector<Item> items,
                            const std::function<FILE*(const Item&)>& open,
-                           const std::function<bool(const std::string&, std::vector<Item>&)>& enter = nullptr) {
+                           const std::function<bool(const std::string&, std::vector<Item>&)>& enter = nullptr,
+                           const std::function<void(const Item&, const std::string&)>& installed = nullptr) {
     int sel = 0;
     std::set<int> marked;
     std::vector<std::string> results;
@@ -46,7 +47,12 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
                 if (!items[i].dir) queue.push_back(std::to_string(i));
             appletLockExit();
             appletSetMediaPlaybackState(true);
-            auto done = runQueue(queue, [&](const std::string& i) { return installStream(open(items[std::stoi(i)])); });
+            auto done = runQueue(queue, [&](const std::string& i) {
+                const Item& item = items[std::stoi(i)];
+                std::string status = installStream(open(item));
+                if (installed) installed(item, status);
+                return status;
+            });
             appletSetMediaPlaybackState(false);
             appletUnlockExit();
             results.clear();
@@ -122,25 +128,32 @@ static bool runBackend(PadState& pad) {
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
         UsbState state = UsbState_Detached;
         connected = R_SUCCEEDED(usbDsGetState(&state)) && state == UsbState_Configured;
-        waitScreen("Install from a computer", "Connect USB and start dbibackend or shelfbackend on the computer.");
+        waitScreen("Librarian", "Connect USB and start Librarian on the computer.");
     }
     std::vector<std::string> names;
     if (connected) {
-        waitScreen("Install from a computer", "Asking the computer for its list...");
+        waitScreen("Librarian", "Asking the computer for its list...");
+        auto report = [&](const std::string& name, const std::string& result) {
+            s64 sd = 0, system = 0;
+            nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd);
+            nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &system);
+            backend.report(sd, system, name, result);
+        };
         if (backend.list(names)) {
+            report("", "");
             std::vector<Item> items;
             for (const auto& n : names)
                 if (isPackageName(n)) items.push_back({n, n, false});
-            quit = !browsePackages(pad, "Install from a computer", items, [&](const Item& item) -> FILE* {
+            quit = !browsePackages(pad, "Librarian", items, [&](const Item& item) -> FILE* {
                 // The protocol has no size query.
                 std::string name = item.url;
                 return openRange(SIZE_UNKNOWN, [&backend, name](uint64_t at, void* out, size_t n) {
                     return backend.read(name, at, out, n);
                 });
-            });
+            }, nullptr, [&](const Item& item, const std::string& status) { report(item.url, status); });
             backend.exit();
         } else if (!dead) {
-            showNotice(pad, "The computer did not answer.", "Start shelfbackend and try again.");
+            showNotice(pad, "The computer did not answer.", "Start Librarian and try again.");
         }
     }
     usbCommsExit();

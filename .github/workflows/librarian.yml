@@ -1,0 +1,33 @@
+name: Librarian
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: librarian
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        # The two skipped tests drive Shelf's C++ client, which is only built on Linux.
+        run: cargo test --release --locked -- --skip serves_shelf --skip shelf_reads_over_http_and_ftp
+      - name: Check the driver script parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path src/winusb.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }
+      - name: Build
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: librarian-windows
+          path: librarian/target/release/librarian.exe

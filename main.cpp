@@ -24,7 +24,7 @@ static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;200m\x1b[37;1m";  // set by 
 
 // nullptr is a blank line between groups.
 static const char* MENU[] = {
-    "Browse SD Card", nullptr, "Install from computer, network or card", nullptr,
+    "Browse SD Card", nullptr, "Librarian", "Install from network or card", nullptr,
     "Installed games", "Tools", nullptr, "Tickets", "Saves", nullptr,
     "Run MTP responder", "Run FTP server", nullptr,
     "Activity log", "Shelf Settings", "Exit"};
@@ -117,8 +117,8 @@ static std::string rightsHex(const FsRightsId& id);  // titles.hpp
 
 static bool shown(int i) {
     if (!MENU[i]) return false;
-    int which = i == 0 ? MENU_FILES : i == 4 ? MENU_APPS : i == 8 ? MENU_SAVES : i == 10 ? MENU_USB
-              : i == 11 ? MENU_FTP : -1;
+    int which = i == 0 ? MENU_FILES : i == 5 ? MENU_APPS : i == 9 ? MENU_SAVES : i == 11 ? MENU_USB
+              : i == 12 ? MENU_FTP : -1;
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
@@ -187,19 +187,19 @@ int main() {
                 if (!browsing) {
                     if (sel == MENU_SIZE - 1) break;
                     if (sel == 0) { browsing = true; reload = true; }
-                    else if (sel == 4) { if (!runApps(pad)) break; continue; }
-                    else if (sel == 10) { if (!runUsb(pad)) break; continue; }
-                    else if (sel == 8) { if (!runSaves(pad)) break; continue; }
-                    else if (sel == 7) { if (!runTickets(pad)) break; continue; }
-                    else if (sel == 11) { if (!runFtp(pad)) break; continue; }
-                    else if (sel == 14) { if (!runConfig(pad)) break; continue; }
-                    else if (sel == 5) { if (!runTools(pad)) break; continue; }
-                    else if (sel == 13) { if (!runActivity(pad)) break; continue; }
-                    else if (sel == 2) {
-                        int from = popupMenu(pad, {"From a computer (USB)", "From the network", "From the game card"});
-                        if (from == 2 && !runCard(pad)) break;
-                        if (from == 0 && !runBackend(pad)) break;
-                        if (from == 1 && !runNetwork(pad)) break;
+                    else if (sel == 5) { if (!runApps(pad)) break; continue; }
+                    else if (sel == 11) { if (!runUsb(pad)) break; continue; }
+                    else if (sel == 9) { if (!runSaves(pad)) break; continue; }
+                    else if (sel == 8) { if (!runTickets(pad)) break; continue; }
+                    else if (sel == 12) { if (!runFtp(pad)) break; continue; }
+                    else if (sel == 15) { if (!runConfig(pad)) break; continue; }
+                    else if (sel == 6) { if (!runTools(pad)) break; continue; }
+                    else if (sel == 14) { if (!runActivity(pad)) break; continue; }
+                    else if (sel == 2) { if (!runBackend(pad)) break; continue; }
+                    else if (sel == 3) {
+                        int from = popupMenu(pad, {"From the network", "From the game card"});
+                        if (from == 0 && !runNetwork(pad)) break;
+                        if (from == 1 && !runCard(pad)) break;
                         continue;
                     }
                 }

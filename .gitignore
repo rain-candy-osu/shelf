@@ -8,3 +8,9 @@
 test_paths
 ftp_host
 __pycache__/
+librarian/target/
+# Packages are never part of the source.
+*.nsp
+*.nsz
+*.xci
+*.xcz

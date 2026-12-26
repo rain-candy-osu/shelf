@@ -1,0 +1,12 @@
+[package]
+name = "librarian"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+description = "Sends Switch packages from a computer to Shelf (or DBI) over USB, HTTP or FTP"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
+rfd = "0.18"
+rusb = { version = "0.9", features = ["vendored"] }
+serde_json = "1"

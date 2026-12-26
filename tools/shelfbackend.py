@@ -8,7 +8,7 @@ import struct
 import sys
 import time
 
-EXIT, FILE_RANGE, LIST = 0, 2, 3
+EXIT, FILE_RANGE, LIST, REPORT = 0, 2, 3, 4
 REQUEST, RESPONSE, ACK = 0, 1, 2
 TYPES = {'.nsp', '.nsz', '.xci', '.xcz'}
 
@@ -40,6 +40,10 @@ def serve(files, read, write):
             if names:
                 read(16)
                 write(names)
+        elif command == REPORT:
+            header(ACK, REPORT, size)
+            print(read(size).decode(errors='replace').replace('\n', ' '))
+            header(RESPONSE, REPORT, 0)
         elif command == FILE_RANGE:
             header(ACK, FILE_RANGE, size)
             request = read(size)

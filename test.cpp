@@ -34,12 +34,36 @@ static int backendClient() {
     assert(f && !fseeko(f, 3, SEEK_SET) && fread(got, 1, 4, f) == 4 && !memcmp(got, "3456", 4));
     fclose(f);
     assert(b.read(names[0], 8, got, 4) && !memcmp(got, "89\0\0", 4));  // past the end: zeros
+    assert(b.report(1000, 2000, names[0], "Installed."));
     b.exit();
+    return 0;
+}
+// Reads Librarian's HTTP or FTP server the way the console does.
+static int netClient(const std::string& url) {
+    CURL* c = curl_easy_init();
+    std::string body;
+    request(c, url, body);
+    assert(!curl_easy_perform(c));
+    std::string file;
+    if (url.rfind("ftp", 0) == 0) {
+        assert(body == "-r--r--r-- 1 ftp ftp 10 Jan 01 00:00 x y [1]#.nsp\n");  // curl turns CRLF into LF
+        file = url + "x%20y%20%5B1%5D%23.nsp";
+    } else {
+        std::vector<Link> links = htmlLinks(body, url);
+        assert(links.size() == 1 && links[0].name == "x y [1]#.nsp");
+        file = links[0].url;
+    }
+    assert(remoteSize(c, file) == 10);
+    char got[5];
+    assert(remoteRead(c, file, 3, got, 5) && !memcmp(got, "34567", 5));
+    assert(!remoteSize(c, url + "hidden.nsp"));
+    curl_easy_cleanup(c);
     return 0;
 }
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "backend") return backendClient();
+    if (argc > 2 && std::string(argv[1]) == "net") return netClient(argv[2]);
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/a b/", "sdmc:/") == "sdmc:/switch/");

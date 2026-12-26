@@ -1,5 +1,5 @@
 #pragma once
-// The PC side protocol of dbibackend ("DBI0" over USB), spoken from the console. Testable on a PC.
+// The protocol Librarian (librarian/) serves over USB, spoken from the console. Testable on a PC.
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -11,7 +11,7 @@ struct Backend {
     std::function<bool(const void*, size_t)> send;
     std::function<bool(void*, size_t)> receive;
 
-    enum { EXIT = 0, FILE_RANGE = 2, LIST = 3 };
+    enum { EXIT = 0, FILE_RANGE = 2, LIST = 3, REPORT = 4 };
     enum { REQUEST = 0, RESPONSE = 1, ACK = 2 };
     struct Header { char magic[4]; uint32_t type, command, size; };
 
@@ -52,6 +52,13 @@ struct Backend {
         return sendHeader(REQUEST, FILE_RANGE, request.size()) && expect(ACK, FILE_RANGE)
             && send(request.data(), request.size()) && expect(RESPONSE, FILE_RANGE, &got) && got == n
             && sendHeader(ACK, FILE_RANGE, n) && receive(out, n);
+    }
+
+    // What the computer shows: "sd free\nsystem free\npackage\nwhat happened".
+    bool report(uint64_t sdFree, uint64_t systemFree, const std::string& name, const std::string& result) {
+        std::string text = std::to_string(sdFree) + "\n" + std::to_string(systemFree) + "\n" + name + "\n" + result;
+        return sendHeader(REQUEST, REPORT, text.size()) && expect(ACK, REPORT)
+            && send(text.data(), text.size()) && expect(RESPONSE, REPORT);
     }
 
     void exit() {
