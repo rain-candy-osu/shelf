@@ -6,6 +6,10 @@
 static bool runFtp(PadState& pad) {
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
     cfg.num_bsd_sessions = 12;  // one per thread that can be inside a socket call
+    // A closed connection holds its socket memory for half a minute, so start each one small (it still grows).
+    // shortcut: a client that opens hundreds of files in that time still gets cut off.
+    cfg.sb_efficiency = 8;
+    cfg.tcp_tx_buf_size = cfg.tcp_rx_buf_size = 0x4000;
     bool net = R_SUCCEEDED(socketInitialize(&cfg));
     bool nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
 
