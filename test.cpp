@@ -74,6 +74,8 @@ int main(int argc, char** argv) {
     assert(formatSize(3LL << 30) == "3.00 GB");
     assert(safeName("a/b: c?. ") == "a_b_ c_");
     assert(safeName("...") == "unnamed");
+    assert(asciiName("Pok\xc3\xa9mon \xc3\x89t\xc3\xa9") == "Pokemon Ete");
+    assert(asciiName("\xe6\x97\xa5\xe6\x9c\xac!\xe2\x84\xa2") == "__!_");
 
     assert(!system("rm -rf t_tmp && mkdir -p t_tmp/src/sub/empty t_tmp/dst && head -c 200000 /dev/urandom > t_tmp/src/sub/big && : > t_tmp/src/zero"));
     assert(copyTree("t_tmp/src/", "t_tmp/dst/"));

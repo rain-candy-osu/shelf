@@ -23,6 +23,20 @@ inline std::string safeName(std::string s) {
     return s.empty() ? "unnamed" : s;
 }
 
+// For names Shelf makes on the SD card: some cards leave non-English ones out of folder listings.
+// Accented Latin letters lose the accent, anything else becomes '_'.
+inline std::string asciiName(const std::string& s) {
+    static const char plain[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo_ouuuuyty";  // U+00C0 to U+00FF
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char c = s[i], next = i + 1 < s.size() ? s[i + 1] : 0;
+        if (c < 0x80) out += c;
+        else if (c == 0xC3 && (next & 0xC0) == 0x80) out += plain[next - 0x80], i++;
+        else if ((c & 0xC0) != 0x80) out += '_';  // one for each character, not each byte
+    }
+    return out;
+}
+
 // FAT32 cards cannot hold a file over 4 GB. The console keeps a bigger one as a folder of parts this size.
 inline uint64_t fatLimit = 0xFFFF0000;  // only the tests change it
 // Set on the console: turns a closed file into a split one, which can then keep growing.

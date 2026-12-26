@@ -59,9 +59,9 @@ static std::string backupSave(const Save& s) {
     mkdir(dir.c_str(), 0777);
     dir += "/saves";
     mkdir(dir.c_str(), 0777);
-    dir += "/" + safeName(s.game) + " [" + id + "]";
+    dir += "/" + asciiName(safeName(s.game)) + " [" + id + "]";
     mkdir(dir.c_str(), 0777);
-    dir += "/" + std::string(stamp) + " " + safeName(s.user);
+    dir += "/" + std::string(stamp) + " " + asciiName(safeName(s.user));
     std::string partial = dir + ".partial";
 
     // Only a fully copied backup loses the .partial suffix.
@@ -87,11 +87,14 @@ static std::vector<std::string> folders(const std::string& path) {
 }
 
 // Finished backups of one title, newest first, as paths relative to SAVES_DIR.
-static std::vector<std::string> shelfBackups(u64 id) {
+static std::vector<std::string> shelfBackups(const Save& s) {
     char tag[20];
-    snprintf(tag, sizeof tag, "[%016lX]", id);
-    std::vector<std::string> out;
-    for (const auto& game : folders(SAVES_DIR)) {
+    snprintf(tag, sizeof tag, "[%016lX]", s.id);
+    std::vector<std::string> out, games = folders(SAVES_DIR);
+    // Before 0.28 the folder kept accents. A card that does not list it can still open it by name.
+    std::string old = safeName(s.game) + " " + tag;
+    if (std::find(games.begin(), games.end(), old) == games.end()) games.push_back(old);
+    for (const auto& game : games) {
         if (game.size() < 18 || game.compare(game.size() - 18, 18, tag)) continue;
         for (const auto& b : folders(SAVES_DIR + game))
             if (b.size() < 8 || b.compare(b.size() - 8, 8, ".partial")) out.push_back(game + "/" + b);
@@ -103,14 +106,14 @@ static std::vector<std::string> shelfBackups(u64 id) {
 }
 
 // Full paths: Shelf's own backups first, then DBI's zip files.
-static std::vector<std::string> findBackups(u64 id) {
+static std::vector<std::string> findBackups(const Save& s) {
     std::vector<std::string> out;
-    for (const auto& b : shelfBackups(id)) out.push_back(SAVES_DIR + b + "/");
+    for (const auto& b : shelfBackups(s)) out.push_back(SAVES_DIR + b + "/");
     std::vector<std::string> zips;
     findZips(dbiSavesFolder(), 3, zips);
     std::sort(zips.rbegin(), zips.rend());
     for (const auto& z : zips)
-        if (backupTitle(z) == id) out.push_back(z);
+        if (backupTitle(z) == s.id) out.push_back(z);
     return out;
 }
 
@@ -123,7 +126,7 @@ static std::string backupLabel(const std::string& path) {
 
 // Shows the backups and asks for confirmation. Empty result means cancelled.
 static std::string pickBackup(PadState& pad, const Save& s) {
-    std::vector<std::string> list = findBackups(s.id);
+    std::vector<std::string> list = findBackups(s);
     int sel = 0, count = list.size();
     bool confirm = false;
     while (appletMainLoop()) {

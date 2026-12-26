@@ -172,7 +172,7 @@ static std::string dumpPart(u64 app, const Part& part) {
         NcmContentMetaKey key = keyOf({part.id, part.version, part.type, (u8)storage});
         error = buildNsp(key, storage, view);
         if (error.empty())
-            error = saveStream(dumpsFolder() + dumpName(game, part.id, part.version, part.type), view.size,
+            error = saveStream(dumpsFolder() + asciiName(dumpName(game, part.id, part.version, part.type)), view.size,
                                [&](u64 at, void* out, size_t n) { return view.read(at, out, n); });
     }
     ncmExit();
