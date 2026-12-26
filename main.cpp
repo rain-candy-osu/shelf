@@ -98,6 +98,7 @@ static bool shown(int i) {
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
+#include "viewer.hpp"
 #include "fileops.hpp"
 #include "configui.hpp"
 
@@ -132,8 +133,15 @@ int main() {
         if (confirm) {
             if (k & HidNpadButton_A) {
                 int failed = 0;
-                for (const auto& n : targets) failed += remove((cwd + n).c_str()) != 0;  // files and empty folders
-                status = failed ? "Could not delete " + std::to_string(failed) + " (folders must be empty)" : "Deleted";
+                appletLockExit();
+                for (const auto& n : targets) {
+                    std::string path = cwd + n;
+                    struct stat st;
+                    if (!stat(path.c_str(), &st) && S_ISDIR(st.st_mode)) removeContents(path + "/");
+                    failed += remove(path.c_str()) != 0;
+                }
+                appletUnlockExit();
+                status = failed ? "Could not delete " + std::to_string(failed) : "Deleted";
                 marked.clear();
                 items = list(cwd, status);
                 sel = std::max(0, std::min(sel, (int)items.size() - 1));
@@ -163,6 +171,20 @@ int main() {
                     continue;
                 }
                 else if (count && items[sel].dir) { cwd += items[sel].name + "/"; reload = true; }
+                else if (count && hasExt(items[sel].name, ".nro")) {
+                    std::string path = cwd + items[sel].name;
+                    if (envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()))) break;
+                    status = "This loader cannot start another program.";
+                }
+                else if (count) {
+                    std::string path = cwd + items[sel].name;
+                    status.clear();
+                    if (isImageName(path)) viewImage(pad, path, status);
+                    else if (isArchiveName(path)) { status = "Press Y and choose Extract."; }
+                    else if (looksBinary(path)) viewHex(pad, path, status);
+                    else viewText(pad, path, status);
+                    continue;
+                }
             }
             if ((k & HidNpadButton_Y) && browsing) {
                 std::string result = fileActions(pad, cwd, targets, clip);
@@ -213,7 +235,7 @@ int main() {
             at(41, 4); printf("%s", status.c_str());
             at(42, 4); printf("A open  B back  X delete  Y actions  ZR mark  ZL all  (+) exit");
             if (confirm) {
-                const std::string lines[] = {"", "Delete?", targets.size() > 1 ? std::to_string(targets.size()) + " marked items" : targets[0], "", "A - yes    B - no", ""};
+                const std::string lines[] = {"", "Delete?", targets.size() > 1 ? std::to_string(targets.size()) + " marked items" : targets[0], "Folders go with everything inside.", "A - yes    B - no", ""};
                 for (int i = 0; i < 6; i++) {
                     at(18 + i, 20);
                     printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout);

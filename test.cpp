@@ -9,6 +9,8 @@
 #include "records.hpp"
 #include "ncz.hpp"
 #include "tickets.hpp"
+#include "dbi.hpp"
+#include "text.hpp"
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
 int main() {
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
@@ -172,6 +174,28 @@ int main() {
         assert(!readPackage(f, files));
         fclose(f);
     }
+
+    assert(safeEntry("a/b") && safeEntry("a..b") && !safeEntry("../a") && !safeEntry("a/../../b") && !safeEntry("/a") && !safeEntry("x:/a"));
+    assert(iniValue("[s]\r\nTitleId = 0100ABCD\r\n", "titleid") == "0100ABCD" && iniValue("a=1", "b").empty());
+    assert(!system("rm -rf t_z && mkdir -p t_z/in/sub t_z/out t_z/saves/g && printf 'TitleId=0100D9F01D474000\n' > t_z/in/.dbi_save_info.ini "
+                   "&& echo data > t_z/in/sub/f && cd t_z/in && python3 -m zipfile -c ../saves/g/b.zip .dbi_save_info.ini sub"));
+    std::vector<std::string> zips;
+    findZips("t_z/saves/", 3, zips);
+    assert(zips.size() == 1 && backupTitle(zips[0]) == 0x0100D9F01D474000ull);
+    assert(extractArchive(zips[0], "t_z/out/", ".dbi_").empty());
+    assert(!system("test \"$(cat t_z/out/sub/f)\" = data && test ! -e t_z/out/.dbi_save_info.ini"));
+    assert(!extractArchive(zips[0], "t_z/out/", ".dbi_").empty());  // never overwrites
+    assert(!system("rm -rf t_z/out && mkdir t_z/out && python3 -c \"import zipfile;zipfile.ZipFile('t_z/evil.zip','w').writestr('../x','1')\""));
+    assert(!extractArchive("t_z/evil.zip", "t_z/out/").empty());
+    assert(!system("test ! -e t_z/x && rm -rf t_z"));
+    assert(dbiSavesFolder("missing") == "sdmc:/switch/DBI/saves/");
+
+    assert(joinLines(splitLines("a\r\nb\n")) == "a\r\nb\n" && splitLines("a\r\nb\n").size() == 3);
+    assert(printable("a\t\x1b\xc3\xa9\r") == "a    ??");
+    std::vector<uint8_t> bytes;
+    assert(parseHex("0A ff10", bytes) && bytes == std::vector<uint8_t>({10, 255, 16}));
+    assert(!parseHex("0 A", bytes) && !parseHex("0", bytes) && !parseHex("zz", bytes) && !parseHex("", bytes));
+    assert(hexRow(16, (const uint8_t*)"AB", 2).rfind("00000010  41 42", 0) == 0 && hexRow(0, (const uint8_t*)"0123456789abcdef", 16).size() <= 76);
 
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));

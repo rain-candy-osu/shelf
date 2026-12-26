@@ -2,6 +2,7 @@
 // Save backup. Saves are mounted read-only. Included by main.cpp after apps.hpp.
 #include <ctime>
 #include "copy.hpp"
+#include "dbi.hpp"
 
 struct Save { u64 id; AccountUid uid; std::string user, game; };
 
@@ -66,7 +67,7 @@ static std::vector<std::string> folders(const std::string& path) {
 }
 
 // Finished backups of one title, newest first, as paths relative to SAVES_DIR.
-static std::vector<std::string> findBackups(u64 id) {
+static std::vector<std::string> shelfBackups(u64 id) {
     char tag[20];
     snprintf(tag, sizeof tag, "[%016lX]", id);
     std::vector<std::string> out;
@@ -81,6 +82,25 @@ static std::vector<std::string> findBackups(u64 id) {
     return out;
 }
 
+// Full paths: Shelf's own backups first, then DBI's zip files.
+static std::vector<std::string> findBackups(u64 id) {
+    std::vector<std::string> out;
+    for (const auto& b : shelfBackups(id)) out.push_back(SAVES_DIR + b + "/");
+    std::vector<std::string> zips;
+    findZips(dbiSavesFolder(), 3, zips);
+    std::sort(zips.rbegin(), zips.rend());
+    for (const auto& z : zips)
+        if (backupTitle(z) == id) out.push_back(z);
+    return out;
+}
+
+static std::string backupLabel(const std::string& path) {
+    bool zip = hasExt(path, ".zip");
+    size_t end = zip ? path.size() : path.size() - 1;
+    std::string name = path.substr(path.rfind('/', end - 1) + 1, end - path.rfind('/', end - 1) - 1);
+    return zip ? "DBI  " + name : name;
+}
+
 // Shows the backups and asks for confirmation. Empty result means cancelled.
 static std::string pickBackup(PadState& pad, const Save& s) {
     std::vector<std::string> list = findBackups(s.id);
@@ -90,7 +110,7 @@ static std::string pickBackup(PadState& pad, const Save& s) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (confirm) {
-            if (k & HidNpadButton_X) return SAVES_DIR + list[sel] + "/";
+            if (k & HidNpadButton_X) return list[sel];
             if (k & HidNpadButton_B) confirm = false;
         } else {
             if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
@@ -101,7 +121,7 @@ static std::string pickBackup(PadState& pad, const Save& s) {
         frame("Restore: " + s.game);
         int top = sel / ROWS * ROWS;
         for (int i = top; i < count && i < top + ROWS; i++)
-            row(7 + i - top, list[i].substr(list[i].find('/') + 1), "", i == sel);
+            row(7 + i - top, backupLabel(list[i]), "", i == sel);
         if (!count) { at(7, 4); printf("No backups for this game yet."); }
         at(42, 4); printf("A - restore, B - cancel");
         if (confirm) {
@@ -116,7 +136,16 @@ static std::string pickBackup(PadState& pad, const Save& s) {
 
 // Nothing reaches the save until the single commit at the end, so a failure leaves it as it was.
 // shortcut: a save bigger than its journal fails to restore, commit in chunks if users hit that.
-static std::string restoreSave(const Save& s, const std::string& from) {
+static std::string restoreSave(const Save& s, std::string from) {
+    if (hasExt(from, ".zip")) {  // unpack first, so a bad zip never reaches the save
+        const std::string tmp = "sdmc:/shelf/restore.tmp/";
+        mkdir("sdmc:/shelf", 0777);
+        removeContents(tmp);
+        mkdir(tmp.c_str(), 0777);
+        std::string error = extractArchive(from, tmp, ".dbi_");
+        if (!error.empty()) return error + " Nothing was changed.";
+        from = tmp;
+    }
     DIR* d = opendir(from.c_str());
     bool empty = !d || !readdir(d);
     if (d) closedir(d);
@@ -187,6 +216,8 @@ static bool runSaves(PadState& pad) {
             if (pass) {
                 appletLockExit();  // do not let HOME close the app mid-write
                 status = from.empty() ? backupSave(saves[sel]) : restoreSave(saves[sel], from);
+                removeContents("sdmc:/shelf/restore.tmp/");
+                rmdir("sdmc:/shelf/restore.tmp");
                 appletUnlockExit();
             }
             frame("Save backup (" + std::to_string(count) + " found)");
