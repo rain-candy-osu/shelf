@@ -17,7 +17,7 @@ constexpr int ROWS = 33;
 
 struct Entry { std::string name; bool dir; long long size; };
 
-static char normalColor[] = "\x1b[0m\x1b[45;37m";
+static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;200m\x1b[37;1m";  // set by applyColor
 #define NORMAL normalColor
 #define SELECT "\x1b[40;37;1m"
 #define POPUP  "\x1b[46;37;1m"
@@ -25,9 +25,9 @@ static char normalColor[] = "\x1b[0m\x1b[45;37m";
 // nullptr is a blank line between groups.
 static const char* MENU[] = {
     "Browse SD Card", nullptr, "Install from computer, network or card", nullptr,
-    "Browse installed applications", "Tools", nullptr, "Browse saves", nullptr,
+    "Installed games", "Tools", nullptr, "Tickets", "Saves", nullptr,
     "Run MTP responder", "Run FTP server", nullptr,
-    "Activity log", "Configuration", "Exit"};
+    "Activity log", "Shelf Settings", "Exit"};
 constexpr int MENU_SIZE = sizeof MENU / sizeof *MENU;
 
 static void at(int row, int col) { printf("\x1b[%d;%dH", row, col); }
@@ -35,34 +35,49 @@ static void at(int row, int col) { printf("\x1b[%d;%dH", row, col); }
 static std::string space(NcmStorageId id) {
     s64 free = 0, total = 0;
     if (R_FAILED(nsGetFreeSpaceSize(id, &free)) || R_FAILED(nsGetTotalSpaceSize(id, &total))) return "?";
-    return formatSize(free) + "/" + formatSize(total);
+    std::string left = formatSize(free), right = formatSize(total);
+    size_t unit = left.rfind(' ');
+    if (unit != std::string::npos && right.size() >= 3 && left.substr(unit) == right.substr(right.rfind(' '))) left.resize(unit);
+    return left + "/" + right;
 }
 
 static TsSession temperature;
 static bool hasTemperature = false;
+static bool emummc = false;
 
 static void frame(const std::string& title) {
     fputs(NORMAL, stdout); printf("\x1b[2J");
-    std::string line = "+" + std::string(78, '-') + "+";
-    for (int r = 2; r < 45; r++) { at(r, 1); printf("|"); at(r, 80); printf("|"); }
-    for (int r : {1, 5, 45}) { at(r, 1); printf("%s", line.c_str()); }
+    // The console font is code page 437: these bytes are the thin box lines.
+    std::string line(78, '\xc4');
+    for (int r = 2; r < 45; r++) { at(r, 1); printf("\xb3"); at(r, 80); printf("\xb3"); }
+    at(1, 1); printf("\xda%s\xbf", line.c_str());
+    at(5, 2); printf("%s", line.c_str());
+    at(45, 1); printf("\xc0%s\xd9", line.c_str());
 
     u32 v = hosversionGet(), battery = 0;
     time_t now = time(NULL);
     char clock[32];
     strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", localtime(&now));
-    at(1, 3); printf("Shelf: 0.26 FW:%d.%d.%d", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v));
-    at(1, 59); printf("%s", clock);
+    at(1, 3); printf("Shelf: 0.26 FW:%d.%d.%d%c", HOSVER_MAJOR(v), HOSVER_MINOR(v), HOSVER_MICRO(v), emummc ? 'E' : 'S');
+    at(1, 60); printf("%s", clock);
     at(3, std::max(2, 40 - (int)title.size() / 2)); printf("%.74s", title.c_str());
-    at(45, 3); printf("SD: %s--NAND: %s", space(NcmStorageId_SdCard).c_str(), space(NcmStorageId_BuiltInUser).c_str());
+    at(45, 3); printf("SD: %s\xc4\xc4NAND: %s", space(NcmStorageId_SdCard).c_str(), space(NcmStorageId_BuiltInUser).c_str());
     float degrees = 0;
-    if (hasTemperature && R_SUCCEEDED(tsSessionGetTemperature(&temperature, &degrees))) { at(45, 63); printf("%.0f C", degrees); }
-    if (R_SUCCEEDED(psmGetBatteryChargePercentage(&battery))) { at(45, 72); printf("%u%%", battery); }
+    if (hasTemperature && R_SUCCEEDED(tsSessionGetTemperature(&temperature, &degrees))) { at(45, 60); printf("%.0f\xf8""C", degrees); }
+    if (R_SUCCEEDED(psmGetBatteryChargePercentage(&battery))) {
+        PsmChargerType charger = PsmChargerType_Unconnected;
+        psmGetChargerType(&charger);
+        std::string bar(6, ' ');
+        if (charger != PsmChargerType_Unconnected) bar[2] = '+';
+        int filled = std::min<int>(6, (battery * 6 + 50) / 100);
+        at(45, 66); printf("[\x1b[48;2;0;220;0m%s%s%s]", bar.substr(0, filled).c_str(), NORMAL, bar.substr(filled).c_str());
+        at(45, 75); printf("%u%%", battery);
+    }
 }
 
 static void row(int r, const std::string& left, const std::string& right, bool selected) {
     at(r, 3);
-    printf("%s %-62.62s%11s ", selected ? SELECT : NORMAL, left.c_str(), right.c_str()); fputs(NORMAL, stdout);
+    printf("%s%-64.64s%12s", selected ? SELECT : NORMAL, left.c_str(), right.c_str()); fputs(NORMAL, stdout);
 }
 
 static std::vector<Entry> list(const std::string& path, std::string& status) {
@@ -102,8 +117,8 @@ static std::string rightsHex(const FsRightsId& id);  // titles.hpp
 
 static bool shown(int i) {
     if (!MENU[i]) return false;
-    int which = i == 0 ? MENU_FILES : i == 4 ? MENU_APPS : i == 7 ? MENU_SAVES : i == 9 ? MENU_USB
-              : i == 10 ? MENU_FTP : -1;
+    int which = i == 0 ? MENU_FILES : i == 4 ? MENU_APPS : i == 8 ? MENU_SAVES : i == 10 ? MENU_USB
+              : i == 11 ? MENU_FTP : -1;
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
@@ -114,6 +129,11 @@ int main() {
     consoleInit(NULL);
     nsInitialize();
     psmInitialize();
+    if (R_SUCCEEDED(splInitialize())) {
+        u64 type = 0;  // Atmosphere's emuMMC type, 0 on sysMMC
+        emummc = R_SUCCEEDED(splGetConfig((SplConfigItem)65007, &type)) && type;
+        splExit();
+    }
     if (R_SUCCEEDED(tsInitialize())) hasTemperature = R_SUCCEEDED(tsOpenSession(&temperature, TsDeviceCode_LocationInternal));
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
@@ -168,12 +188,13 @@ int main() {
                     if (sel == MENU_SIZE - 1) break;
                     if (sel == 0) { browsing = true; reload = true; }
                     else if (sel == 4) { if (!runApps(pad)) break; continue; }
-                    else if (sel == 9) { if (!runUsb(pad)) break; continue; }
-                    else if (sel == 7) { if (!runSaves(pad)) break; continue; }
-                    else if (sel == 10) { if (!runFtp(pad)) break; continue; }
-                    else if (sel == 13) { if (!runConfig(pad)) break; continue; }
+                    else if (sel == 10) { if (!runUsb(pad)) break; continue; }
+                    else if (sel == 8) { if (!runSaves(pad)) break; continue; }
+                    else if (sel == 7) { if (!runTickets(pad)) break; continue; }
+                    else if (sel == 11) { if (!runFtp(pad)) break; continue; }
+                    else if (sel == 14) { if (!runConfig(pad)) break; continue; }
                     else if (sel == 5) { if (!runTools(pad)) break; continue; }
-                    else if (sel == 12) { if (!runActivity(pad)) break; continue; }
+                    else if (sel == 13) { if (!runActivity(pad)) break; continue; }
                     else if (sel == 2) {
                         int from = popupMenu(pad, {"From a computer (USB)", "From the network", "From the game card"});
                         if (from == 2 && !runCard(pad)) break;

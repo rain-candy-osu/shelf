@@ -29,7 +29,7 @@ static Setting settings[SETTINGS] = {
     {nullptr, "usb_nand", "NAND drives (read-only)", {"Off", "On"}, 0},
     {"FTP", "ftp_port", "Port", {"5000", "2121", "21"}, 0},
     {nullptr, "ftp_fixed", "Password", {"New each time", "Fixed"}, 0},
-    {"Look", "color", "Background", {"Purple", "Blue", "Black", "Green", "Red"}, 0},
+    {"Look", "color", "Background", {"Purple", "Blue", "Black", "Green", "Red"}, 1},
     {nullptr, "sort", "Sort applications by", {"Name", "Size"}, 0},
     {"Install", "install_to", "Default destination", {"SD card", "System memory", "Most free space"}, 0},
     {nullptr, "install_clean", "Package on SD after install", {"Keep", "Delete"}, 0},
