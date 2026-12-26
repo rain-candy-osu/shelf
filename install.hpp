@@ -358,10 +358,9 @@ static std::string installTitles(FILE* f, const std::vector<PfsFile>& files, Ncm
     return std::to_string(ok) + " of " + std::to_string(metas.size()) + " titles installed. " + error;
 }
 
-// Returns "Installed." or why it was not.
-static std::string installFile(const std::string& path) {
+// Returns "Installed." or why it was not. Closes f.
+static std::string installStream(FILE* f) {
     std::string status;
-    FILE* f = fopen(path.c_str(), "rb");
     std::vector<PfsFile> files;
     NcmContentStorage cs;
     NcmContentMetaDatabase db;
@@ -380,6 +379,8 @@ static std::string installFile(const std::string& path) {
     if (f) fclose(f);
     return status;
 }
+
+static std::string installFile(const std::string& path) { return installStream(fopen(path.c_str(), "rb")); }
 
 
 

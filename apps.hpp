@@ -100,6 +100,8 @@ static Title readTitle(u64 id) {
 }
 
 static std::string moveTitle(u64 app, NcmStorageId to);  // move.hpp
+struct Part;
+static std::string dumpPart(u64 app, const Part& part);  // dump.hpp
 static std::string titleActions(PadState& pad, u64 app, const Part& selected);  // titles.hpp
 static std::string playText(u64 app);
 static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::string>>& titles);  // verify.hpp

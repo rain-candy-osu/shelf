@@ -24,7 +24,7 @@ static char normalColor[] = "\x1b[0m\x1b[45;37m";
 
 // nullptr is a blank line between groups.
 static const char* MENU[] = {
-    "Browse SD Card", nullptr, "Install title from USB", nullptr,
+    "Browse SD Card", nullptr, "Install from computer or network", nullptr,
     "Browse installed applications", "Tools", nullptr, "Browse saves", nullptr,
     "Run MTP responder", "Run FTP server", nullptr,
     "Activity log", "Configuration", "Exit"};
@@ -90,13 +90,18 @@ static std::vector<Entry> list(const std::string& path, std::string& status) {
 #include "move.hpp"
 #include "verify.hpp"
 #include "viewer.hpp"
+#include "stream.hpp"
+#include "dbi.hpp"
+static std::string rightsHex(const FsRightsId& id);  // titles.hpp
+#include "dump.hpp"
 #include "titles.hpp"
+#include "sources.hpp"
 #include "ftpui.hpp"
 
 static bool shown(int i) {
     if (!MENU[i]) return false;
     int which = i == 0 ? MENU_FILES : i == 4 ? MENU_APPS : i == 7 ? MENU_SAVES : i == 9 ? MENU_USB
-              : i == 10 ? MENU_FTP : (i == 2 || i == 5 || i == 12) ? MENU_UNBUILT : -1;
+              : i == 10 ? MENU_FTP : -1;
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
@@ -167,7 +172,12 @@ int main() {
                     else if (sel == 13) { if (!runConfig(pad)) break; continue; }
                     else if (sel == 5) { if (!runTools(pad)) break; continue; }
                     else if (sel == 12) { if (!runActivity(pad)) break; continue; }
-                    else status = "Not built yet";
+                    else if (sel == 2) {
+                        int from = popupMenu(pad, {"From a computer (USB)", "From the network"});
+                        if (from == 0 && !runBackend(pad)) break;
+                        if (from == 1 && !runNetwork(pad)) break;
+                        continue;
+                    }
                 }
                 else if (count && !items[sel].dir && isPackageName(items[sel].name)) {
                     if (!runInstall(pad, cwd + items[sel].name)) break;

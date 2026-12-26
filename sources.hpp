@@ -1,0 +1,233 @@
+#pragma once
+// Installing from a PC running dbibackend (or tools/shelfbackend.py) and from network sources.
+// Included by main.cpp after install.hpp.
+#include "backend.hpp"
+#include "net.hpp"
+
+struct Item { std::string name, url; bool dir; };
+
+// Lists packages, lets the user mark some and installs them. `open` returns a stream for one item,
+// `enter` lists a folder and may be null. Returns false when the user asked to quit the app.
+static bool browsePackages(PadState& pad, const std::string& title, std::vector<Item> items,
+                           const std::function<FILE*(const Item&)>& open,
+                           const std::function<bool(const std::string&, std::vector<Item>&)>& enter = nullptr) {
+    int sel = 0;
+    std::set<int> marked;
+    std::vector<std::string> results;
+    std::vector<std::vector<Item>> back;
+    defaultTarget();
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) return false;
+        int count = items.size();
+        if (k & HidNpadButton_B) {
+            if (!results.empty()) results.clear();
+            else if (!back.empty()) items = back.back(), back.pop_back(), sel = 0, marked.clear();
+            else break;
+            continue;
+        }
+        if (count && (k & HidNpadButton_AnyDown)) sel = (sel + 1) % count;
+        if (count && (k & HidNpadButton_AnyUp)) sel = (sel + count - 1) % count;
+        if (count && (k & HidNpadButton_ZR) && !items[sel].dir) {
+            if (!marked.erase(sel)) marked.insert(sel);
+            sel = (sel + 1) % count;
+        }
+        if (count && (k & HidNpadButton_A) && items[sel].dir && enter) {
+            std::vector<Item> next;
+            if (enter(items[sel].url, next)) back.push_back(items), items = next, sel = 0, marked.clear();
+            else results = {"Could not open that folder."};
+            continue;
+        }
+        if (count && (k & HidNpadButton_X)) {
+            std::vector<std::string> queue;
+            std::set<int> picked = marked.empty() ? std::set<int>{sel} : marked;
+            for (int i : picked)
+                if (!items[i].dir) queue.push_back(std::to_string(i));
+            appletLockExit();
+            appletSetMediaPlaybackState(true);
+            auto done = runQueue(queue, [&](const std::string& i) { return installStream(open(items[std::stoi(i)])); });
+            appletSetMediaPlaybackState(false);
+            appletUnlockExit();
+            results.clear();
+            for (const auto& r : done) results.push_back(items[std::stoi(r.first)].name.substr(0, 40) + ": " + r.second);
+            marked.clear();
+            continue;
+        }
+
+        frame(title);
+        if (!results.empty()) {
+            for (size_t i = 0; i < results.size() && i < ROWS; i++) { at(7 + i, 3); printf("%.76s", results[i].c_str()); }
+            at(42, 4); printf("B - back to the list");
+        } else {
+            int rows = ROWS - 3, top = sel / rows * rows;
+            for (int i = top; i < count && i < top + rows; i++)
+                row(7 + i - top, (marked.count(i) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""), "", i == sel);
+            if (!count) { at(7, 4); printf("No packages there."); }
+            pickTarget(k, 39);
+            at(42, 4); printf("X - install, ZR - mark, left / right - destination, B - back");
+        }
+        consoleUpdate(NULL);
+    }
+    return true;
+}
+
+static void waitScreen(const std::string& title, const std::string& line) {
+    frame(title);
+    at(7, 4); printf("%.74s", line.c_str());
+    at(42, 4); printf("B - cancel");
+    consoleUpdate(NULL);
+}
+
+// Returns false when the user asked to quit the app.
+static bool runBackend(PadState& pad) {
+    if (R_FAILED(usbCommsInitialize())) return true;
+    usbCommsSetErrorHandling(false);
+    Backend backend;
+    backend.send = [](const void* data, size_t n) {
+        static u8 buf[0x1000];
+        for (const u8* p = (const u8*)data; n;) {
+            size_t part = std::min(n, sizeof buf);
+            memcpy(buf, p, part);
+            if (usbCommsWrite(buf, part) != part) return false;
+            p += part, n -= part;
+        }
+        return true;
+    };
+    backend.receive = [](void* out, size_t n) {
+        u8* p = (u8*)out;
+        while (n) {
+            size_t got = usbCommsRead(p, std::min<size_t>(n, 0x100000));
+            if (!got) return false;
+            p += got, n -= got;
+        }
+        return true;
+    };
+
+    // Wait for the cable, so B still works while nothing is connected.
+    bool connected = false, quit = false;
+    while (!connected && appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) quit = true;
+        if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
+        UsbState state = UsbState_Detached;
+        connected = R_SUCCEEDED(usbDsGetState(&state)) && state == UsbState_Configured;
+        waitScreen("Install from a computer", "Connect USB and start dbibackend or shelfbackend on the computer.");
+    }
+    std::vector<std::string> names;
+    if (connected) {
+        waitScreen("Install from a computer", "Asking the computer for its list...");
+        if (backend.list(names)) {
+            std::vector<Item> items;
+            for (const auto& n : names)
+                if (isPackageName(n)) items.push_back({n, n, false});
+            quit = !browsePackages(pad, "Install from a computer", items, [&](const Item& item) -> FILE* {
+                // The protocol has no size query, so the stream is as long as anything can be.
+                std::string name = item.url;
+                return openRange(1ULL << 60, [&backend, name](uint64_t at, void* out, size_t n) {
+                    return backend.read(name, at, out, n);
+                });
+            });
+            backend.exit();
+        }
+    }
+    usbCommsExit();
+    return !quit;
+}
+
+static bool fetchText(CURL* c, const std::string& url, std::string& body) {
+    body.clear();
+    request(c, url, body);
+    return curl_easy_perform(c) == CURLE_OK;
+}
+
+static bool listServer(CURL* c, const std::string& type, const std::string& url, std::vector<Item>& out) {
+    std::string body;
+    out.clear();
+    if (!fetchText(c, url, body)) return false;
+    std::vector<Link> links;
+    if (type == "URLList") links = urlList(body);
+    else if (url.rfind("ftp", 0) == 0) {  // a Unix style listing: the name is the ninth field
+        for (size_t at = 0, end; (end = body.find('\n', at)) != std::string::npos; at = end + 1) {
+            std::string line = body.substr(at, end - at);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            size_t p = 0;
+            for (int field = 0; field < 8 && p != std::string::npos; field++) p = line.find_first_not_of(' ', line.find(' ', p));
+            if (p == std::string::npos) continue;
+            std::string name = line.substr(p);
+            if (name == "." || name == "..") continue;
+            char* escaped = curl_easy_escape(c, name.c_str(), 0);
+            bool dir = line[0] == 'd';
+            if (escaped) links.push_back({name, url + escaped + (dir ? "/" : ""), dir});
+            curl_free(escaped);
+        }
+    } else links = htmlLinks(body, url);
+    for (const Link& l : links)
+        if (l.dir || isPackageName(l.name)) out.push_back({l.name, l.url, l.dir});
+    return true;
+}
+
+// Sources come from [Network sources] in DBI's config, or Shelf's own file in the same format.
+static std::vector<std::pair<std::string, std::string>> networkSources() {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const char* path : {"sdmc:/shelf/sources.ini", "sdmc:/switch/DBI/dbi.config"}) {
+        FILE* f = fopen(path, "r");
+        if (!f) continue;
+        char line[1024];
+        bool inside = false;
+        while (fgets(line, sizeof line, f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (line[0] == '[') inside = !strcasecmp(line, "[Network sources]");
+            else if (char* eq = inside && line[0] != ';' ? strchr(line, '=') : nullptr) {
+                *eq = 0;
+                out.push_back({line, eq + 1});
+            }
+        }
+        fclose(f);
+    }
+    return out;
+}
+
+// Returns false when the user asked to quit the app.
+static bool runNetwork(PadState& pad) {
+    auto sources = networkSources();
+    std::vector<std::string> names;
+    for (const auto& s : sources) names.push_back(s.first);
+    names.push_back("Type an address...");
+    frame("Network install");
+    at(7, 4); printf("Sources are read from /shelf/sources.ini and dbi.config.");
+    int pick = popupMenu(pad, names);
+    if (pick < 0) return true;
+    std::string type = "ApacheHTTP", url;
+    if (pick < (int)sources.size()) {
+        std::string value = sources[pick].second;
+        size_t bar = value.find('|');
+        type = bar == std::string::npos ? type : value.substr(0, bar);
+        url = bar == std::string::npos ? value : value.substr(bar + 1);
+    } else if (!typeText("Server address", "http://", url)) return true;
+    if (type != "ApacheHTTP" && type != "URLList" && type != "FTP") type = "unsupported";
+    if (type != "URLList" && !url.empty() && url.back() != '/') url += '/';
+
+    SocketInitConfig cfg = *socketGetDefaultInitConfig();
+    if (R_FAILED(socketInitialize(&cfg))) return true;
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL* c = curl_easy_init();
+    waitScreen("Network install", "Reading " + url);
+    std::vector<Item> items;
+    bool quit = false;
+    if (type != "unsupported" && c && listServer(c, type, url, items)) {
+        quit = !browsePackages(pad, "Network install", items, [&](const Item& item) -> FILE* {
+            u64 size = remoteSize(c, item.url);
+            std::string from = item.url;
+            if (!size) return nullptr;
+            return openRange(size, [c, from](uint64_t at, void* out, size_t n) { return remoteRead(c, from, at, out, n); });
+        }, [&](const std::string& folder, std::vector<Item>& out) { return listServer(c, type, folder, out); });
+    } else {
+        askYes(pad, type == "unsupported" ? "That kind of source is not supported." : "Could not read that server.", url);
+    }
+    curl_easy_cleanup(c);
+    curl_global_cleanup();
+    socketExit();
+    return !quit;
+}

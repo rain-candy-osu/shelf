@@ -11,8 +11,34 @@
 #include "tickets.hpp"
 #include "dbi.hpp"
 #include "text.hpp"
+#include "stream.hpp"
+#include "net.hpp"
+#include <unistd.h>
+#include "backend.hpp"
+// Talks to tools/shelfbackend.py over stdin and stdout, the way the console does over USB.
+static int backendClient() {
+    Backend b;
+    b.send = [](const void* p, size_t n) {
+        uint32_t len = n;
+        return fwrite(&len, 4, 1, stdout) == 1 && fwrite(p, 1, n, stdout) == n && !fflush(stdout);
+    };
+    b.receive = [](void* p, size_t n) { return fread(p, 1, n, stdin) == n; };
+    std::vector<std::string> names;
+    assert(b.list(names) && names.size() == 1 && names[0] == "x y.nsp");
+    FILE* f = openRange(1ULL << 60, [&](uint64_t at, void* out, size_t n) {
+        n = 10;  // the test file is tiny, so ask only for what exists
+        return b.read(names[0], at, out, n);
+    });
+    assert(f);
+    fclose(f);
+    char got[4];
+    assert(b.read(names[0], 3, got, 4) && !memcmp(got, "3456", 4));
+    b.exit();
+    return 0;
+}
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "backend") return backendClient();
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/a b/", "sdmc:/") == "sdmc:/switch/");
@@ -201,6 +227,22 @@ int main() {
     assert(iniSet("[a]\nx=1\n[s]\nk = old\ny=2\n", "s", "k", "v") == "[a]\nx=1\n[s]\nk=v\ny=2\n");
     assert(iniSet("[s]\ny=2\n[z]\n", "s", "k", "v") == "[s]\ny=2\nk=v\n[z]\n");
     assert(iniSet("[s]\nk=v\ny=2\n", "s", "k", "") == "[s]\ny=2\n" && iniSet("", "s", "k", "") == "");
+
+    std::string head = pfs0Header({{"a.nca", 3}, {"b.tik", 2}});
+    std::string built = head + "xyzuv";
+    f = fmemopen(built.data(), built.size(), "rb");
+    assert(readPfs0(f, files) && files.size() == 2 && files[1].name == "b.tik" && files[1].offset == head.size() + 3);
+    fclose(f);
+    f = openRange(built.size(), [&](uint64_t at, void* out, size_t n) { memcpy(out, built.data() + at, n); return true; });
+    assert(readPfs0(f, files) && files.size() == 2 && !fseeko(f, files[1].offset, SEEK_SET));
+    char two[2];
+    assert(fread(two, 1, 2, f) == 2 && !memcmp(two, "uv", 2) && fread(two, 1, 1, f) == 0);
+    fclose(f);
+    auto links = htmlLinks("<a href=\"../\">up</a><a href=\"?C=M\">s</a><a href='My%20Game.nsp'>g</a><a href=\"sub/\">d</a>"
+                           "<a href=\"http://other/x.nsp\">o</a><a href=\"/dir/b.xci\">b</a>", "http://h/dir/");
+    assert(links.size() == 3 && links[0].name == "My Game.nsp" && links[1].dir && links[2].url == "http://h/dir/b.xci");
+    auto listed = urlList("http://h/a.nsp\r\n# note\nhttp://h/id/9#Nice%20name.nsp\n");
+    assert(listed.size() == 2 && listed[1].name == "Nice name.nsp" && listed[1].url == "http://h/id/9");
 
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));

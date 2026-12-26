@@ -8,7 +8,7 @@ CXXFLAGS := -O2 -Wall -std=gnu++20 -fno-exceptions -fno-rtti $(ARCH) -D__SWITCH_
 LDFLAGS  := -specs=$(DEVKITPRO)/libnx/switch.specs $(ARCH)
 LD       := $(CXX)
 LIBPATHS := -L$(PORTLIBS)/lib -L$(LIBNX)/lib
-LIBS     := -lturbojpeg -lpng16 -larchive -lbz2 -llzma -llz4 -lzstd -lexpat -lz -lnx
+LIBS     := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lturbojpeg -lpng16 -larchive -lbz2 -llzma -llz4 -lzstd -lexpat -lz -lnx
 OFILES   := main.o $(patsubst %.cpp,%.o,$(wildcard libhaze/source/*.cpp))
 DEPSDIR  := .
 
@@ -21,10 +21,10 @@ all: shelf.nro
 shelf.nro: shelf.elf shelf.nacp icon.jpg
 shelf.nacp: Makefile
 shelf.elf: $(OFILES)
-main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp titles.hpp
+main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp titles.hpp stream.hpp backend.hpp net.hpp dump.hpp sources.hpp
 
 test:
-	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive && ./test_paths
+	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive -lcurl && ./test_paths && python3 test_backend.py
 	g++ -std=c++17 -pthread ftp_host.cpp -o ftp_host && python3 test_ftp.py
 
 clean:

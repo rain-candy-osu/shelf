@@ -70,7 +70,9 @@ static std::string playText(u64 app) {
 
 // The actions of the title's detail screen. `selected` is the highlighted part.
 static std::string titleActions(PadState& pad, u64 app, const Part& selected) {
-    int pick = popupMenu(pad, {"Launch", "Delete the selected part", "Force a language", "Reset required version"});
+    int pick = popupMenu(pad, {"Launch", "Delete the selected part", "Force a language", "Reset required version",
+                               "Dump the selected part to SD"});
+    if (pick == 4) return dumpPart(app, selected);
     if (pick == 0) {
         Result rc = appletRequestLaunchApplication(app, NULL);
         char text[80];
@@ -183,6 +185,8 @@ static std::string cleanStorage(PadState& pad, NcmStorageId storage, const std::
         }
         NcmPlaceHolderId ph[64];
         ncmContentStorageListPlaceHolder(&cs, ph, 64, &placeholders);
+        // Copying the SD card on a computer can drop the archive bit, which leaves files the console cannot see.
+        ncmContentStorageRepairInvalidFileAttribute(&cs);
         s64 bytes = 0;
         for (const auto& id : orphans) {
             s64 size = 0;

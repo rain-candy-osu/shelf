@@ -8,6 +8,21 @@
 
 struct PfsFile { std::string name; uint64_t offset, size; };  // offset is from the start of the NSP
 
+// The header of an NSP holding these files back to back.
+inline std::string pfs0Header(const std::vector<std::pair<std::string, uint64_t>>& files) {
+    std::string names, entries, out = "PFS0";
+    auto le = [](std::string& s, uint64_t v, int n) { while (n--) s += (char)v, v >>= 8; };
+    uint64_t at = 0;
+    for (const auto& f : files) {
+        le(entries, at, 8), le(entries, f.second, 8), le(entries, names.size(), 4), le(entries, 0, 4);
+        names += f.first + '\0';
+        at += f.second;
+    }
+    while ((16 + entries.size() + names.size()) % 0x20) names += '\0';
+    le(out, files.size(), 4), le(out, names.size(), 4), le(out, 0, 4);
+    return out + entries + names;
+}
+
 inline bool readPfs0(FILE* f, std::vector<PfsFile>& out) {
     struct { char magic[4]; uint32_t count, names, reserved; } h;
     struct Raw { uint64_t offset, size; uint32_t name, reserved; };

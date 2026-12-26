@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_UNBUILT,
+enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP,
        USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN,
        FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, SETTINGS };
 
@@ -18,7 +18,6 @@ static Setting settings[SETTINGS] = {
     {nullptr, "menu_saves", "Save manager", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_usb", "USB transfer", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_ftp", "FTP server", {"Hidden", "Shown"}, 1},
-    {nullptr, "menu_unbuilt", "Tools, log, USB install", {"Hidden", "Shown"}, 1},
     {"USB transfer", "usb_sd", "SD card drive", {"Off", "On"}, 1},
     {nullptr, "usb_saves", "Saves drive (read-only)", {"Off", "On"}, 1},
     {nullptr, "usb_album", "Album drives (read-only)", {"Off", "On"}, 0},
