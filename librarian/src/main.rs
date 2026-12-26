@@ -381,7 +381,7 @@ impl App {
                     ui.horizontal(|ui| {
                         touched |= ui.checkbox(&mut item.checked, "").changed();
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("🗙").on_hover_text("Remove from the list").clicked() {
+                            if ui.small_button("×").on_hover_text("Remove from the list").clicked() {
                                 change = Some(Change::Remove(item.name.clone()));
                             }
                             if ui.small_button("⬇").on_hover_text("Move down").clicked() {
