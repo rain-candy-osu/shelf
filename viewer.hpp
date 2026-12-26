@@ -1,6 +1,7 @@
 #pragma once
 // Text, hex and image viewers. Included by main.cpp before fileops.hpp.
 #include <png.h>
+#include <cstring>
 #include <turbojpeg.h>
 #include "text.hpp"
 

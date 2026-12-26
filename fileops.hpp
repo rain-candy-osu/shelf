@@ -56,21 +56,9 @@ static std::string fileActions(PadState& pad, const std::string& cwd, const std:
     if (!clip.paths.empty()) actions.push_back("Paste here");
     actions.push_back("New folder");
 
-    int sel = 0, count = actions.size();
-    std::string chosen;
-    while (chosen.empty() && appletMainLoop()) {
-        padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
-        if (k & (HidNpadButton_B | HidNpadButton_Plus)) return "";
-        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
-        if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
-        if (k & HidNpadButton_A) chosen = actions[sel];
-        for (int i = 0; i < count; i++) {
-            at(14 + i, 25);
-            printf("%s  %-26s", i == sel ? SELECT : POPUP, actions[i].c_str()); fputs(NORMAL, stdout);
-        }
-        consoleUpdate(NULL);
-    }
+    int pick = popupMenu(pad, actions);
+    if (pick < 0) return "";
+    std::string chosen = actions[pick];
 
     if (chosen == "Copy" || chosen == "Move") {
         clip = {{}, chosen == "Move"};

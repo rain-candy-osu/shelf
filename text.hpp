@@ -56,3 +56,33 @@ inline bool parseHex(const std::string& s, std::vector<uint8_t>& out) {
     }
     return high < 0 && !out.empty();
 }
+
+// Sets key=value in [section] of ini text, keeping everything else. An empty value removes the key.
+inline std::string iniSet(const std::string& text, const std::string& section, const std::string& key, const std::string& value) {
+    std::vector<std::string> lines = splitLines(text), out;
+    if (!lines.empty() && lines.back().empty()) lines.pop_back();
+    std::string line = key + "=" + value, current;
+    bool done = value.empty(), found = false;
+    for (std::string l : lines) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (!l.empty() && l[0] == '[') {
+            if (!done && current == section) out.push_back(line), done = true;
+            current = l.substr(1, l.find(']') == std::string::npos ? std::string::npos : l.find(']') - 1);
+            found = found || current == section;
+        } else if (current == section) {
+            size_t eq = l.find('=');
+            std::string name = eq == std::string::npos ? "" : l.substr(0, eq);
+            name.erase(name.find_last_not_of(" \t") + 1);
+            if (name == key) {
+                if (!done) out.push_back(line), done = true;
+                continue;
+            }
+        }
+        out.push_back(l);
+    }
+    if (!done) {
+        if (!found) out.push_back("[" + section + "]");
+        out.push_back(line);
+    }
+    return out.empty() ? "" : joinLines(out) + "\n";
+}

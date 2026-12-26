@@ -1,7 +1,7 @@
 #pragma once
 // Installed titles: list and details. Included by main.cpp after frame() and row().
 
-struct Part { std::string label, where; u32 version; long long size; };
+struct Part { std::string label, where; u32 version; long long size; u64 id; u8 type; };
 struct Title {
     u64 id;
     std::string name, publisher, version, where;
@@ -91,7 +91,7 @@ static Title readTitle(u64 id) {
                           : m.storageID == NcmStorageId_BuiltInUser ? "NAND"
                           : m.storageID == NcmStorageId_GameCard ? "Card" : "?";
         long long size = partSize(m);
-        t.parts.push_back({label, where, m.version, size});
+        t.parts.push_back({label, where, m.version, size, m.application_id, m.meta_type});
         t.size += size;
         if (t.where.empty()) t.where = where;
         else if (t.where != where) t.where = "Mixed";
@@ -100,6 +100,8 @@ static Title readTitle(u64 id) {
 }
 
 static std::string moveTitle(u64 app, NcmStorageId to);  // move.hpp
+static std::string titleActions(PadState& pad, u64 app, const Part& selected);  // titles.hpp
+static std::string playText(u64 app);
 static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::string>>& titles);  // verify.hpp
 
 // Returns false when the user asked to quit the app.
@@ -121,7 +123,8 @@ static bool runApps(PadState& pad) {
     bool decoder = R_SUCCEEDED(capsdcInitialize()), hasIcon = false;
 
     bool moving = false, confirm = false, bySize = settings[LOOK_SORT].value, detail = false, quit = false, resort = true;
-    int sel = 0, scroll = 0;
+    int sel = 0, scroll = 0;  // scroll: highlighted part on the detail screen
+    std::string played;
     std::string status;
     std::set<u64> marked;
     while (appletMainLoop()) {
@@ -184,15 +187,24 @@ static bool runApps(PadState& pad) {
                 confirm = false;
             } else if (k & HidNpadButton_B) confirm = false;
         } else if (detail) {
-            int last = std::max(0, (int)titles[sel].parts.size() - 15);
-            scroll = std::max(0, std::min(scroll + step, last));
+            scroll = std::max(0, std::min(scroll + step, (int)titles[sel].parts.size() - 1));
+            if ((k & HidNpadButton_A) && !titles[sel].parts.empty()) {
+                u64 id = titles[sel].id;
+                status = titleActions(pad, id, titles[sel].parts[scroll]);
+                ncmInitialize();
+                titles[sel] = readTitle(id);
+                ncmExit();
+                scroll = 0;
+                hasIcon = decoder && loadIcon(id);
+                continue;
+            }
             if (k & HidNpadButton_B) detail = false;
             if (k & (HidNpadButton_X | HidNpadButton_L)) { confirm = true; moving = k & HidNpadButton_L; }
         } else {
             if (k & HidNpadButton_B) break;
             if (count && step) { sel = (sel + step + count) % count; status.clear(); }
             if (count && (k & (HidNpadButton_X | HidNpadButton_L))) { confirm = true; moving = k & HidNpadButton_L; }
-            if (count && (k & HidNpadButton_A)) { detail = true; scroll = 0; hasIcon = decoder && loadIcon(titles[sel].id); }
+            if (count && (k & HidNpadButton_A)) { detail = true; scroll = 0; status.clear(); played = playText(titles[sel].id); hasIcon = decoder && loadIcon(titles[sel].id); }
             if (count && (k & HidNpadButton_ZR)) {
                 if (!marked.erase(titles[sel].id)) marked.insert(titles[sel].id);
                 sel = (sel + 1) % count;
@@ -211,13 +223,15 @@ static bool runApps(PadState& pad) {
             at(8, 4);  printf("Version    %.44s", t.version.c_str());
             at(9, 4);  printf("Title ID   %016lX", t.id);
             at(10, 4); printf("Total      %s", formatSize(t.size).c_str());
+            at(11, 4); printf("Played     %.44s", played.c_str());
             at(24, 4); printf("Installed parts");
-            for (int i = scroll; i < (int)t.parts.size() && i < scroll + 15; i++) {
+            int top = scroll / 13 * 13;
+            for (int i = top; i < (int)t.parts.size() && i < top + 13; i++) {
                 const Part& p = t.parts[i];
-                row(26 + i - scroll, p.label + "  (" + p.where + ", v" + std::to_string(p.version) + ")",
-                    formatSize(p.size), false);
+                row(26 + i - top, p.label + "  (" + p.where + ", v" + std::to_string(p.version) + ")",
+                    formatSize(p.size), i == scroll);
             }
-            at(42, 4); printf("Y - check, L - move, X - delete, B - back, (+) - exit");
+            at(42, 4); printf("A - actions, Y - check, L - move, X - delete, B - back");
             at(40, 4); printf("%s", status.c_str());
             if (hasIcon) drawIcon(976, 96);
         } else {

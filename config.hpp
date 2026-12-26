@@ -18,7 +18,7 @@ static Setting settings[SETTINGS] = {
     {nullptr, "menu_saves", "Save manager", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_usb", "USB transfer", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_ftp", "FTP server", {"Hidden", "Shown"}, 1},
-    {nullptr, "menu_unbuilt", "Unfinished entries", {"Hidden", "Shown"}, 1},
+    {nullptr, "menu_unbuilt", "Tools, log, USB install", {"Hidden", "Shown"}, 1},
     {"USB transfer", "usb_sd", "SD card drive", {"Off", "On"}, 1},
     {nullptr, "usb_saves", "Saves drive (read-only)", {"Off", "On"}, 1},
     {nullptr, "usb_album", "Album drives (read-only)", {"Off", "On"}, 0},

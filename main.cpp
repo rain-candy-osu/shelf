@@ -89,6 +89,8 @@ static std::vector<Entry> list(const std::string& path, std::string& status) {
 #include "install.hpp"
 #include "move.hpp"
 #include "verify.hpp"
+#include "viewer.hpp"
+#include "titles.hpp"
 #include "ftpui.hpp"
 
 static bool shown(int i) {
@@ -98,7 +100,6 @@ static bool shown(int i) {
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
-#include "viewer.hpp"
 #include "fileops.hpp"
 #include "configui.hpp"
 
@@ -164,6 +165,8 @@ int main() {
                     else if (sel == 7) { if (!runSaves(pad)) break; continue; }
                     else if (sel == 10) { if (!runFtp(pad)) break; continue; }
                     else if (sel == 13) { if (!runConfig(pad)) break; continue; }
+                    else if (sel == 5) { if (!runTools(pad)) break; continue; }
+                    else if (sel == 12) { if (!runActivity(pad)) break; continue; }
                     else status = "Not built yet";
                 }
                 else if (count && !items[sel].dir && isPackageName(items[sel].name)) {

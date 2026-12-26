@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <vector>
 // Progress screen and hold-B-to-cancel for long work on the main thread.
 
 static struct { std::string title; u64 done, total, start, drawn, held; bool cancelled; PadState pad; } job;
@@ -41,4 +43,37 @@ static bool jobTick(size_t bytes) {
         consoleUpdate(NULL);
     }
     return true;
+}
+
+// A small list to choose from. Returns the choice, or -1 when closed.
+static int popupMenu(PadState& pad, const std::vector<std::string>& actions) {
+    int sel = 0, count = actions.size();
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
+        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
+        if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
+        if (k & HidNpadButton_A) return sel;
+        for (int i = 0; i < count; i++) {
+            at(14 + i, 20);
+            printf("%s  %-38.38s", i == sel ? SELECT : POPUP, actions[i].c_str()); fputs(NORMAL, stdout);
+        }
+        consoleUpdate(NULL);
+    }
+    return -1;
+}
+
+// Yes or no, for anything that cannot be undone.
+static bool askYes(PadState& pad, const std::string& question, const std::string& detail) {
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
+        if (k & HidNpadButton_X) return true;
+        const std::string lines[] = {"", question, detail, "", "X - yes    B - no", ""};
+        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", lines[i].c_str()); fputs(NORMAL, stdout); }
+        consoleUpdate(NULL);
+    }
+    return false;
 }

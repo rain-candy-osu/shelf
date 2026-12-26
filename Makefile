@@ -21,7 +21,7 @@ all: shelf.nro
 shelf.nro: shelf.elf shelf.nacp icon.jpg
 shelf.nacp: Makefile
 shelf.elf: $(OFILES)
-main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp
+main.o: paths.hpp apps.hpp usb.hpp saves.hpp copy.hpp install.hpp pfs0.hpp records.hpp tickets.hpp ncz.hpp fileops.hpp usbinstall.hpp nspstream.hpp verify.hpp config.hpp configui.hpp ftp.hpp ftpui.hpp move.hpp usbsaves.hpp job.hpp archive.hpp dbi.hpp viewer.hpp text.hpp titles.hpp
 
 test:
 	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive && ./test_paths

@@ -197,6 +197,11 @@ int main() {
     assert(!parseHex("0 A", bytes) && !parseHex("0", bytes) && !parseHex("zz", bytes) && !parseHex("", bytes));
     assert(hexRow(16, (const uint8_t*)"AB", 2).rfind("00000010  41 42", 0) == 0 && hexRow(0, (const uint8_t*)"0123456789abcdef", 16).size() <= 76);
 
+    assert(iniSet("", "s", "k", "v") == "[s]\nk=v\n");
+    assert(iniSet("[a]\nx=1\n[s]\nk = old\ny=2\n", "s", "k", "v") == "[a]\nx=1\n[s]\nk=v\ny=2\n");
+    assert(iniSet("[s]\ny=2\n[z]\n", "s", "k", "v") == "[s]\ny=2\nk=v\n[z]\n");
+    assert(iniSet("[s]\nk=v\ny=2\n", "s", "k", "") == "[s]\ny=2\n" && iniSet("", "s", "k", "") == "");
+
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));
 }
