@@ -3,9 +3,7 @@
 A free, open-source package installer and file manager for Nintendo Switch consoles running Atmosphère, with
 **Librarian**, its companion app for your computer.
 
-Shelf is an early release, tested on one console (firmware 23.5.0). It writes to your console's storage, so
-back up your saves and SD card first. It is not affiliated with Nintendo or DBI. Install only software you have
-the right to use.
+Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nintendo or DBI. 
 
 ## What it does
 
