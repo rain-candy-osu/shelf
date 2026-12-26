@@ -168,30 +168,9 @@ static bool listServer(CURL* c, const std::string& type, const std::string& url,
     return true;
 }
 
-// Sources come from [Network sources] in DBI's config, or Shelf's own file in the same format.
-static std::vector<std::pair<std::string, std::string>> networkSources() {
-    std::vector<std::pair<std::string, std::string>> out;
-    for (const char* path : {"sdmc:/shelf/sources.ini", "sdmc:/switch/DBI/dbi.config"}) {
-        FILE* f = fopen(path, "r");
-        if (!f) continue;
-        char line[1024];
-        bool inside = false;
-        while (fgets(line, sizeof line, f)) {
-            line[strcspn(line, "\r\n")] = 0;
-            if (line[0] == '[') inside = !strcasecmp(line, "[Network sources]");
-            else if (char* eq = inside && line[0] != ';' ? strchr(line, '=') : nullptr) {
-                *eq = 0;
-                out.push_back({line, eq + 1});
-            }
-        }
-        fclose(f);
-    }
-    return out;
-}
-
 // Returns false when the user asked to quit the app.
 static bool runNetwork(PadState& pad) {
-    auto sources = networkSources();
+    auto sources = configList("Network sources");  // DBI's format
     std::vector<std::string> names;
     for (const auto& s : sources) names.push_back(s.first);
     names.push_back("Type an address...");
@@ -224,7 +203,8 @@ static bool runNetwork(PadState& pad) {
             return openRange(size, [c, from](uint64_t at, void* out, size_t n) { return remoteRead(c, from, at, out, n); });
         }, [&](const std::string& folder, std::vector<Item>& out) { return listServer(c, type, folder, out); });
     } else {
-        askYes(pad, type == "unsupported" ? "That kind of source is not supported." : "Could not read that server.", url);
+        const char* why = type == "unsupported" ? "That kind of source is not supported." : "Could not read that server.";
+        showNotice(pad, "Network install", why);
     }
     curl_easy_cleanup(c);
     curl_global_cleanup();

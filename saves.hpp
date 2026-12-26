@@ -4,7 +4,26 @@
 #include "copy.hpp"
 #include "dbi.hpp"
 
-struct Save { u64 id; AccountUid uid; std::string user, game; };
+struct Save { u64 id; AccountUid uid; std::string user, game; u8 type; u64 saveId; };
+
+static FsSaveDataAttribute attrOf(const Save& s) {
+    FsSaveDataAttribute attr = {};
+    attr.application_id = s.id;
+    attr.uid = s.uid;
+    attr.save_data_type = s.type;
+    return attr;
+}
+
+static bool mountSave(const Save& s, bool readOnly) {
+    FsFileSystem fs;
+    FsSaveDataAttribute attr = attrOf(s);
+    Result rc = readOnly ? fsOpenReadOnlySaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr)
+                         : fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr);
+    if (R_FAILED(rc)) return false;
+    if (fsdevMountDevice("save", fs) >= 0) return true;
+    fsFsClose(&fs);
+    return false;
+}
 
 static std::string userName(AccountUid uid) {
     AccountProfile profile;
@@ -28,7 +47,7 @@ static std::string gameName(u64 id) {
 }
 
 static std::string backupSave(const Save& s) {
-    if (R_FAILED(fsdevMountSaveDataReadOnly("save", s.id, s.uid)))
+    if (!mountSave(s, true))
         return "Could not open the save. Close the game and try again.";
 
     char id[17], stamp[32];
@@ -154,7 +173,7 @@ static std::string restoreSave(const Save& s, std::string from) {
     std::string safety = backupSave(s);
     if (safety.rfind("Backed up", 0) != 0) return "Could not back up the current save. Nothing was changed.";
 
-    if (R_FAILED(fsdevMountSaveData("save", s.id, s.uid)))
+    if (!mountSave(s, false))
         return "Could not open the save. Close the game and try again.";
     bool ok = removeContents("save:/") && copyTree(from, "save:/")
            && R_SUCCEEDED(fsdevCommitDevice("save"));
@@ -164,7 +183,7 @@ static std::string restoreSave(const Save& s, std::string from) {
               : "Restore FAILED (" + error + "). The save was not committed.";
 }
 
-// Account saves of every user. The account service must be open.
+// Account, device and BCAT saves. The account service must be open.
 static Result listSaves(std::vector<Save>& saves) {
     FsSaveDataInfoReader reader;
     Result rc = fsOpenSaveDataInfoReader(&reader, FsSaveDataSpaceId_User);
@@ -172,13 +191,42 @@ static Result listSaves(std::vector<Save>& saves) {
         FsSaveDataInfo info[32];
         s64 n = 0;
         while (R_SUCCEEDED(rc = fsSaveDataInfoReaderRead(&reader, info, 32, &n)) && n > 0)
-            for (int i = 0; i < n; i++)
-                if (info[i].save_data_type == FsSaveDataType_Account)
-                    saves.push_back({info[i].application_id, info[i].uid,
-                                     userName(info[i].uid), gameName(info[i].application_id)});
+            for (int i = 0; i < n; i++) {
+                u8 type = info[i].save_data_type;
+                if (type != FsSaveDataType_Account && type != FsSaveDataType_Device && type != FsSaveDataType_Bcat) continue;
+                std::string who = type == FsSaveDataType_Account ? userName(info[i].uid)
+                                : type == FsSaveDataType_Device ? "(device)" : "(BCAT)";
+                saves.push_back({info[i].application_id, info[i].uid, who, gameName(info[i].application_id),
+                                 type, info[i].save_data_id});
+            }
         fsSaveDataInfoReaderClose(&reader);
     }
     return rc;
+}
+
+// Delete or enlarge one save. Returns the status line.
+static std::string saveActions(PadState& pad, std::vector<Save>& saves, int sel) {
+    const Save s = saves[sel];
+    int pick = popupMenu(pad, {"Back up, then delete", "Make the save 4 MB bigger"});
+    if (pick == 0) {
+        if (!askYes(pad, "Delete this save of " + s.user + "?", s.game.substr(0, 50))) return "";
+        std::string backup = backupSave(s);
+        if (backup.rfind("Backed up", 0) != 0) return "Could not back it up, so nothing was deleted.";
+        FsSaveDataAttribute attr = attrOf(s);
+        if (R_FAILED(fsDeleteSaveDataFileSystemBySaveDataAttribute(FsSaveDataSpaceId_User, &attr)))
+            return "Could not delete it. Close the game first.";
+        saves.erase(saves.begin() + sel);
+        return "Deleted. A copy is in /shelf/saves/.";
+    }
+    if (pick == 1) {
+        FsSaveDataExtraData extra = {};
+        if (R_FAILED(fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(&extra, sizeof extra, FsSaveDataSpaceId_User, s.saveId)))
+            return "Cannot read its size.";
+        if (R_FAILED(fsExtendSaveDataFileSystem(FsSaveDataSpaceId_User, s.saveId, extra.data_size + (4 << 20), extra.journal_size)))
+            return "Could not enlarge it.";
+        return "Now " + formatSize(extra.data_size + (4 << 20)) + ".";
+    }
+    return "";
 }
 
 // Returns false when the user asked to quit the app.
@@ -211,6 +259,11 @@ static bool runSaves(PadState& pad) {
         std::string from;
         if (count && (k & HidNpadButton_Y)) from = pickBackup(pad, saves[sel]);
         if (!from.empty()) { start = true; status = "Restoring, do not close the app..."; }
+        if (count && (k & HidNpadButton_X)) {
+            status = saveActions(pad, saves, sel);
+            count = saves.size();
+            sel = std::max(0, std::min(sel, count - 1));
+        }
 
         for (int pass = 0; pass < (start ? 2 : 1); pass++) {
             if (pass) {
@@ -229,7 +282,7 @@ static bool runSaves(PadState& pad) {
             }
             at(40, 4); printf("%.74s", status.c_str());
             if (status.size() > 74) { at(41, 4); printf("%.74s", status.c_str() + 74); }
-            at(42, 4); printf("A - back up, Y - restore, B - back, (+) - exit");
+            at(42, 4); printf("A - back up, Y - restore, X - delete or enlarge, B - back, (+) - exit");
             consoleUpdate(NULL);
         }
     }

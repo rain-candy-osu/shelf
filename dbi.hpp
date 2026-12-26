@@ -28,6 +28,32 @@ inline std::string iniValue(const std::string& text, const char* key) {
     return "";
 }
 
+// The name=value lines of one [section] of an ini file.
+inline std::vector<std::pair<std::string, std::string>> iniSection(const std::string& path, const char* section) {
+    std::vector<std::pair<std::string, std::string>> out;
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return out;
+    char line[1024];
+    bool inside = false;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0] == '[') inside = !strncasecmp(line + 1, section, strlen(section)) && line[strlen(section) + 1] == ']';
+        else if (char* eq = inside && line[0] != ';' ? strchr(line, '=') : nullptr) {
+            *eq = 0;
+            out.push_back({line, eq + 1});
+        }
+    }
+    fclose(f);
+    return out;
+}
+
+// A section from Shelf's own file and then from DBI's.
+inline std::vector<std::pair<std::string, std::string>> configList(const char* section) {
+    auto out = iniSection("sdmc:/shelf/sources.ini", section);
+    for (const auto& entry : iniSection("sdmc:/switch/DBI/dbi.config", section)) out.push_back(entry);
+    return out;
+}
+
 // SavesFolder from dbi.config, or DBI's default. Ends in '/'.
 inline std::string dbiSavesFolder(const std::string& config = "sdmc:/switch/DBI/dbi.config") {
     std::string text;

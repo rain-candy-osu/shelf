@@ -209,28 +209,55 @@ static std::string cleanStorage(PadState& pad, NcmStorageId storage, const std::
     return status;
 }
 
+static std::vector<std::string> checkUpdates();  // online.hpp
+static std::string syncClock();
+
+static std::string resetAllVersions() {
+    if (R_FAILED(avmInitialize())) return "Cannot open the version service.";
+    NsApplicationRecord records[32];
+    s32 n = 0, offset = 0, done = 0;
+    while (R_SUCCEEDED(nsListApplicationRecord(records, 32, offset, &n)) && n > 0) {
+        for (int i = 0; i < n; i++) done += R_SUCCEEDED(avmPushLaunchVersion(records[i].application_id, 0));
+        offset += n;
+    }
+    avmExit();
+    return "Reset for " + std::to_string(done) + " titles.";
+}
+
 // Returns false when the user asked to quit the app.
 static bool runTools(PadState& pad) {
     int sel = 0;
     std::vector<std::string> results;
-    const char* tools[] = {"Tickets", "Clean up unused content files"};
+    const char* tools[] = {"Tickets", "Clean up unused content files", "Check for game updates", "Set the clock from the internet",
+                           "Reset all required versions"};
+    constexpr int TOOLS = 5;
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
-        if (k & (HidNpadButton_AnyDown | HidNpadButton_AnyUp)) sel = !sel;
+        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % TOOLS;
+        if (k & HidNpadButton_AnyUp) sel = (sel + TOOLS - 1) % TOOLS;
         if (k & HidNpadButton_A) {
+            results = {"Working..."};
+            frame("Tools");
+            at(15, 4); printf("Working...");
+            consoleUpdate(NULL);
             results.clear();
             if (sel == 0) { if (!runTickets(pad)) return false; continue; }
-            ncmInitialize();
-            results.push_back(cleanStorage(pad, NcmStorageId_SdCard, "SD card"));
-            results.push_back(cleanStorage(pad, NcmStorageId_BuiltInUser, "System memory"));
-            ncmExit();
+            if (sel == 1) {
+                ncmInitialize();
+                results.push_back(cleanStorage(pad, NcmStorageId_SdCard, "SD card"));
+                results.push_back(cleanStorage(pad, NcmStorageId_BuiltInUser, "System memory"));
+                ncmExit();
+            }
+            if (sel == 2) results = checkUpdates();
+            if (sel == 3) results = {syncClock()};
+            if (sel == 4) results = {resetAllVersions()};
         }
         frame("Tools");
-        for (int i = 0; i < 2; i++) row(7 + i, tools[i], "", i == sel);
-        for (size_t i = 0; i < results.size(); i++) { at(38 + i, 4); printf("%.74s", results[i].c_str()); }
+        for (int i = 0; i < TOOLS; i++) row(7 + i, tools[i], "", i == sel);
+        for (size_t i = 0; i < results.size() && i < 26; i++) { at(14 + i, 4); printf("%.74s", results[i].c_str()); }
         at(42, 4); printf("A - open, B - back, (+) - exit");
         consoleUpdate(NULL);
     }

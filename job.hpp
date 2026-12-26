@@ -64,6 +64,17 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions) {
     return -1;
 }
 
+// A message with nothing to choose.
+static void showNotice(PadState& pad, const std::string& message, const std::string& detail) {
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        if (padGetButtonsDown(&pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
+        const std::string lines[] = {"", message, detail, "", "A - OK", ""};
+        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", lines[i].c_str()); fputs(NORMAL, stdout); }
+        consoleUpdate(NULL);
+    }
+}
+
 // Yes or no, for anything that cannot be undone.
 static bool askYes(PadState& pad, const std::string& question, const std::string& detail) {
     while (appletMainLoop()) {

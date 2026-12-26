@@ -7,8 +7,8 @@
 #include <vector>
 
 enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP,
-       USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN,
-       FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, SETTINGS };
+       USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN, USB_GAMES, USB_MODS, USB_NAND,
+       FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, INSTALL_CLEAN, SETTINGS };
 
 struct Setting { const char *section, *key, *label; std::vector<const char*> choices; int value; };
 
@@ -24,11 +24,15 @@ static Setting settings[SETTINGS] = {
     {nullptr, "usb_inbox", "Installing over USB", {"Off", "On"}, 1},
     {nullptr, "usb_clean", "Delete package after install", {"Keep", "Delete"}, 1},
     {nullptr, "usb_screen", "Screen off during transfer", {"No", "Yes"}, 0},
+    {nullptr, "usb_games", "Installed games drive", {"Off", "On"}, 1},
+    {nullptr, "usb_mods", "Mods & cheats drive", {"Off", "On"}, 1},
+    {nullptr, "usb_nand", "NAND drives (read-only)", {"Off", "On"}, 0},
     {"FTP", "ftp_port", "Port", {"5000", "2121", "21"}, 0},
     {nullptr, "ftp_fixed", "Password", {"New each time", "Fixed"}, 0},
     {"Look", "color", "Background", {"Purple", "Blue", "Black", "Green", "Red"}, 0},
     {nullptr, "sort", "Sort applications by", {"Name", "Size"}, 0},
-    {"Install", "install_to", "Default destination", {"SD card", "System memory"}, 0},
+    {"Install", "install_to", "Default destination", {"SD card", "System memory", "Most free space"}, 0},
+    {nullptr, "install_clean", "Package on SD after install", {"Keep", "Delete"}, 0},
 };
 static std::string ftpPassword;  // used when the password is "Fixed"
 

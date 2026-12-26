@@ -62,10 +62,7 @@ private:
         if (g == u->second.end()) return false;
         if (mounted == &g->second) return true;
         close();
-        FsSaveDataAttribute attr = {};
-        attr.application_id = g->second.id;
-        attr.uid = g->second.uid;
-        attr.save_data_type = FsSaveDataType_Account;
+        FsSaveDataAttribute attr = attrOf(g->second);
         if (R_FAILED(fsOpenReadOnlySaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr))) return false;
         mounted = &g->second;
         return true;

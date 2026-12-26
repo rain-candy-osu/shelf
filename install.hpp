@@ -22,7 +22,11 @@ static void nczCrypt(const NczSection& s, u64 offset, u8* data, size_t len) {
 static NcmStorageId installTarget = NcmStorageId_SdCard;
 
 static void defaultTarget() {
-    installTarget = settings[INSTALL_TO].value ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+    installTarget = settings[INSTALL_TO].value == 1 ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+    s64 sd = 0, nand = 0;
+    if (settings[INSTALL_TO].value == 2 && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd))
+        && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &nand)) && nand > sd)
+        installTarget = NcmStorageId_BuiltInUser;
 }
 
 // Left or right switches the destination. Prints both free spaces.
@@ -382,6 +386,13 @@ static std::string installStream(FILE* f) {
 
 static std::string installFile(const std::string& path) { return installStream(fopen(path.c_str(), "rb")); }
 
+// For packages picked in the file browser, which the user may have set to be deleted once installed.
+static std::string installPicked(const std::string& path) {
+    std::string status = installFile(path);
+    if (status == "Installed." && settings[INSTALL_CLEAN].value) remove(path.c_str());
+    return status;
+}
+
 
 
 // Installs several packages and then lists how each one went.
@@ -398,7 +409,7 @@ static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths)
         if (!done && (k & HidNpadButton_X)) {
             appletLockExit();
             appletSetMediaPlaybackState(true);
-            results = runQueue(paths, installFile);
+            results = runQueue(paths, installPicked);
             appletSetMediaPlaybackState(false);
             appletUnlockExit();
             done = true;
@@ -432,7 +443,7 @@ static bool runInstall(PadState& pad, const std::string& path) {
         if (!done && (k & HidNpadButton_X)) {
             appletLockExit();
             appletSetMediaPlaybackState(true);
-            status = installFile(path);
+            status = installPicked(path);
             appletSetMediaPlaybackState(false);
             appletUnlockExit();
             done = true;

@@ -9,32 +9,34 @@
 // fs services read a full FS_MAX_PATH buffer, so copy every path into one.
 struct FsPath {
     char s[FS_MAX_PATH] = {};
-    FsPath(const char* p) {
+    FsPath(const char* p, const std::string& prefix) {
         if (const char* drive = strchr(p, ':')) p = drive + 1;  // other drives are "/name:/path"
-        snprintf(s, sizeof s, "%s", *p ? p : "/");
+        snprintf(s, sizeof s, "%s%s", prefix.c_str(), *p || !prefix.empty() ? p : "/");
     }
 };
 
 struct SdStorage : haze::FileSystemProxyImpl {
     FsFileSystem* fs = fsdevGetDeviceFileSystem("sdmc");
+    std::string prefix;  // a folder to show as a drive of its own, without a trailing '/'
+    FsPath at(const char* p) const { return FsPath(p, prefix); }
     const char* GetName() const override { return ""; }
     const char* GetDisplayName() const override { return "SD Card"; }
-    Result GetTotalSpace(const char* p, s64* out) override { return fsFsGetTotalSpace(fs, FsPath(p).s, out); }
-    Result GetFreeSpace(const char* p, s64* out) override { return fsFsGetFreeSpace(fs, FsPath(p).s, out); }
-    Result GetEntryType(const char* p, FsDirEntryType* out) override { return fsFsGetEntryType(fs, FsPath(p).s, out); }
-    Result CreateFile(const char* p, s64 size, u32 opt) override { return fsFsCreateFile(fs, FsPath(p).s, size, opt); }
-    Result DeleteFile(const char* p) override { return fsFsDeleteFile(fs, FsPath(p).s); }
-    Result RenameFile(const char* a, const char* b) override { return fsFsRenameFile(fs, FsPath(a).s, FsPath(b).s); }
-    Result OpenFile(const char* p, u32 mode, FsFile* out) override { return fsFsOpenFile(fs, FsPath(p).s, mode, out); }
+    Result GetTotalSpace(const char* p, s64* out) override { return fsFsGetTotalSpace(fs, at(p).s, out); }
+    Result GetFreeSpace(const char* p, s64* out) override { return fsFsGetFreeSpace(fs, at(p).s, out); }
+    Result GetEntryType(const char* p, FsDirEntryType* out) override { return fsFsGetEntryType(fs, at(p).s, out); }
+    Result CreateFile(const char* p, s64 size, u32 opt) override { return fsFsCreateFile(fs, at(p).s, size, opt); }
+    Result DeleteFile(const char* p) override { return fsFsDeleteFile(fs, at(p).s); }
+    Result RenameFile(const char* a, const char* b) override { return fsFsRenameFile(fs, at(a).s, at(b).s); }
+    Result OpenFile(const char* p, u32 mode, FsFile* out) override { return fsFsOpenFile(fs, at(p).s, mode, out); }
     Result GetFileSize(FsFile* f, s64* out) override { return fsFileGetSize(f, out); }
     Result SetFileSize(FsFile* f, s64 size) override { return fsFileSetSize(f, size); }
     Result ReadFile(FsFile* f, s64 off, void* buf, u64 size, u32 opt, u64* got) override { return fsFileRead(f, off, buf, size, opt, got); }
     Result WriteFile(FsFile* f, s64 off, const void* buf, u64 size, u32 opt) override { return fsFileWrite(f, off, buf, size, opt); }
     void CloseFile(FsFile* f) override { fsFileClose(f); }
-    Result CreateDirectory(const char* p) override { return fsFsCreateDirectory(fs, FsPath(p).s); }
-    Result DeleteDirectoryRecursively(const char* p) override { return fsFsDeleteDirectoryRecursively(fs, FsPath(p).s); }
-    Result RenameDirectory(const char* a, const char* b) override { return fsFsRenameDirectory(fs, FsPath(a).s, FsPath(b).s); }
-    Result OpenDirectory(const char* p, u32 mode, FsDir* out) override { return fsFsOpenDirectory(fs, FsPath(p).s, mode, out); }
+    Result CreateDirectory(const char* p) override { return fsFsCreateDirectory(fs, at(p).s); }
+    Result DeleteDirectoryRecursively(const char* p) override { return fsFsDeleteDirectoryRecursively(fs, at(p).s); }
+    Result RenameDirectory(const char* a, const char* b) override { return fsFsRenameDirectory(fs, at(a).s, at(b).s); }
+    Result OpenDirectory(const char* p, u32 mode, FsDir* out) override { return fsFsOpenDirectory(fs, at(p).s, mode, out); }
     Result ReadDirectory(FsDir* d, s64* count, size_t max, FsDirectoryEntry* buf) override { return fsDirRead(d, count, max, buf); }
     Result GetDirectoryEntryCount(FsDir* d, s64* out) override { return fsDirGetEntryCount(d, out); }
     void CloseDirectory(FsDir* d) override { fsDirClose(d); }
@@ -64,6 +66,45 @@ struct AlbumStorage final : SdStorage {
     Result DeleteDirectoryRecursively(const char*) override { return no(); }
     Result RenameDirectory(const char*, const char*) override { return no(); }
 };
+
+// A folder of the SD card as its own drive.
+struct FolderStorage final : SdStorage {
+    std::string name, label;
+    FolderStorage(const std::string& folder, const std::string& n, const std::string& l) : name(n), label(l) {
+        prefix = folder;
+        while (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
+    }
+    const char* GetName() const override { return name.c_str(); }
+    const char* GetDisplayName() const override { return label.c_str(); }
+};
+
+// A system partition (USER or SYSTEM), with every change refused.
+struct BisStorage final : SdStorage {
+    FsFileSystem bis = {};
+    const char *name, *label;
+    bool ok;
+    BisStorage(FsBisPartitionId id, const char* n, const char* l) : name(n), label(l) {
+        fs = &bis;
+        ok = R_SUCCEEDED(fsOpenBisFileSystem(&bis, id, ""));
+    }
+    ~BisStorage() { if (ok) fsFsClose(&bis); }
+    const char* GetName() const override { return name; }
+    const char* GetDisplayName() const override { return label; }
+    static Result no() { return MAKERESULT(Module_Libnx, LibnxError_BadInput); }
+    Result OpenFile(const char* p, u32 mode, FsFile* out) override {
+        return mode & FsOpenMode_Write ? no() : SdStorage::OpenFile(p, mode, out);
+    }
+    Result CreateFile(const char*, s64, u32) override { return no(); }
+    Result DeleteFile(const char*) override { return no(); }
+    Result RenameFile(const char*, const char*) override { return no(); }
+    Result SetFileSize(FsFile*, s64) override { return no(); }
+    Result WriteFile(FsFile*, s64, const void*, u64, u32) override { return no(); }
+    Result CreateDirectory(const char*) override { return no(); }
+    Result DeleteDirectoryRecursively(const char*) override { return no(); }
+    Result RenameDirectory(const char*, const char*) override { return no(); }
+};
+
+#include "mtpgames.hpp"
 
 // Written by the libhaze thread, read by the screen.
 static Mutex usbLock;
@@ -132,6 +173,18 @@ static bool runUsb(PadState& pad) {
     arrived.clear();
     stageErrors.clear();
     if (settings[USB_INBOX].value) storages.push_back(std::make_shared<InstallStorage>());
+    if (settings[USB_GAMES].value) storages.push_back(std::make_shared<GamesStorage>());
+    if (settings[USB_MODS].value)
+        storages.push_back(std::make_shared<FolderStorage>("/atmosphere/contents", "shelfmods:", "Mods & cheats"));
+    if (settings[USB_NAND].value) {
+        storages.push_back(std::make_shared<BisStorage>(FsBisPartitionId_User, "nanduser:", "NAND USER (read-only)"));
+        storages.push_back(std::make_shared<BisStorage>(FsBisPartitionId_System, "nandsystem:", "NAND SYSTEM (read-only)"));
+    }
+    int custom = 0;
+    for (const auto& [label, path] : configList("MTP custom storages")) {
+        const char* folder = path.rfind("sdmc:", 0) == 0 ? path.c_str() + 5 : path.c_str();
+        storages.push_back(std::make_shared<FolderStorage>(folder, "custom" + std::to_string(++custom) + ":", label));
+    }
     bool dark = settings[USB_SCREEN].value && R_SUCCEEDED(lblInitialize());
     if (dark) lblSwitchBacklightOff(0);
     appletLockExit();  // finish cleanup even if closed from the HOME menu

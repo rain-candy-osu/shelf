@@ -33,10 +33,10 @@ static bool runConfig(PadState& pad) {
         }
 
         frame("Settings");
-        int line = 7;
-        for (int i = 0; i < SETTINGS; i++) {
+        int line = 7, top = sel < 20 ? 0 : SETTINGS - 20;
+        for (int i = top; i < SETTINGS && i < top + 24 && line < 40; i++) {
             const Setting& s = settings[i];
-            if (s.section) { if (i) line++; at(line++, 3); printf("-- %s --", s.section); }
+            if (s.section) { if (i != top) line++; at(line++, 3); printf("-- %s --", s.section); }
             row(line++, std::string("  ") + s.label, s.choices[s.value], i == sel);
         }
         at(41, 4); printf("%s", status.c_str());

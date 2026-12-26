@@ -244,6 +244,10 @@ int main(int argc, char** argv) {
     auto listed = urlList("http://h/a.nsp\r\n# note\nhttp://h/id/9#Nice%20name.nsp\n");
     assert(listed.size() == 2 && listed[1].name == "Nice name.nsp" && listed[1].url == "http://h/id/9");
 
+    auto latest = latestVersions("id|rightsId|version\n0100000000002000|x|0\n0100000000002800|x|131072\n"
+                                 "0100000000002800|x|65536\n0100000000003001|x|999999\n");
+    assert(latest.size() == 1 && latest[0x0100000000002000ull] == 131072);
+
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));
 }

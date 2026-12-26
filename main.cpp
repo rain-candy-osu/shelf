@@ -24,7 +24,7 @@ static char normalColor[] = "\x1b[0m\x1b[45;37m";
 
 // nullptr is a blank line between groups.
 static const char* MENU[] = {
-    "Browse SD Card", nullptr, "Install from computer or network", nullptr,
+    "Browse SD Card", nullptr, "Install from computer, network or card", nullptr,
     "Browse installed applications", "Tools", nullptr, "Browse saves", nullptr,
     "Run MTP responder", "Run FTP server", nullptr,
     "Activity log", "Configuration", "Exit"};
@@ -96,6 +96,8 @@ static std::string rightsHex(const FsRightsId& id);  // titles.hpp
 #include "dump.hpp"
 #include "titles.hpp"
 #include "sources.hpp"
+#include "gamecard.hpp"
+#include "online.hpp"
 #include "ftpui.hpp"
 
 static bool shown(int i) {
@@ -173,7 +175,8 @@ int main() {
                     else if (sel == 5) { if (!runTools(pad)) break; continue; }
                     else if (sel == 12) { if (!runActivity(pad)) break; continue; }
                     else if (sel == 2) {
-                        int from = popupMenu(pad, {"From a computer (USB)", "From the network"});
+                        int from = popupMenu(pad, {"From a computer (USB)", "From the network", "From the game card"});
+                        if (from == 2 && !runCard(pad)) break;
                         if (from == 0 && !runBackend(pad)) break;
                         if (from == 1 && !runNetwork(pad)) break;
                         continue;
@@ -212,6 +215,18 @@ int main() {
                 if (cwd == ROOT) { browsing = false; sel = 0; }
                 else { cwd = parentDir(cwd, ROOT); reload = true; }
             }
+            if ((k & HidNpadButton_Minus) && browsing) {  // [Local sources] folders
+                auto folders = configList("Local sources");
+                std::vector<std::string> names = {"SD card root"};
+                for (const auto& f : folders) names.push_back(f.first);
+                int pick = popupMenu(pad, names);
+                if (pick >= 0) {
+                    cwd = pick ? folders[pick - 1].second : ROOT;
+                    if (cwd.rfind(ROOT, 0) != 0) cwd = ROOT;
+                    if (cwd.back() != '/') cwd += '/';
+                    reload = true;
+                }
+            }
             if ((k & HidNpadButton_X) && browsing && count) confirm = true;
             if ((k & HidNpadButton_ZR) && browsing && count) {
                 if (!marked.erase(items[sel].name)) marked.insert(items[sel].name);
@@ -246,7 +261,7 @@ int main() {
                 row(7 + i - top, (marked.count(items[i].name) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""),
                     items[i].dir ? "" : formatSize(items[i].size), i == sel);
             at(41, 4); printf("%s", status.c_str());
-            at(42, 4); printf("A open  B back  X delete  Y actions  ZR mark  ZL all  (+) exit");
+            at(42, 4); printf("A open  B back  X delete  Y actions  ZR mark  ZL all  (-) jump  (+) exit");
             if (confirm) {
                 const std::string lines[] = {"", "Delete?", targets.size() > 1 ? std::to_string(targets.size()) + " marked items" : targets[0], "Folders go with everything inside.", "A - yes    B - no", ""};
                 for (int i = 0; i < 6; i++) {
