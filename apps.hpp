@@ -75,12 +75,22 @@ static std::string languageList(u32 flags) {
     return out;
 }
 
+static std::map<u64, std::string> titleNames;  // read from TITLES_FILE when first needed
+
+// For a title whose own name cannot be read: titledb's, or else the id.
+static std::string knownName(u64 id) {
+    static bool read = false;
+    if (!read) titleNames = readTitles(TITLES_FILE), read = true;
+    auto known = titleNames.find(id);
+    if (known != titleNames.end()) return known->second;
+    char hex[17];
+    snprintf(hex, sizeof hex, "%016lX", id);
+    return hex;
+}
+
 static Title readTitle(u64 id) {
     Title t;
     t.id = id;
-    char hex[17];
-    snprintf(hex, sizeof hex, "%016lX", id);
-    t.name = hex;  // fallback when the control data is unreadable
 
     u64 got = 0;
     NacpLanguageEntry* lang = nullptr;
@@ -93,6 +103,7 @@ static Title readTitle(u64 id) {
             t.publisher = lang->author;
         }
     }
+    if (t.name.empty()) t.name = knownName(id);
 
     s32 count = 0, n = 0;
     if (R_FAILED(nsCountApplicationContentMeta(id, &count)) || count <= 0) return t;

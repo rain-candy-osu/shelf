@@ -68,17 +68,19 @@ static std::string playText(u64 app) {
          + std::to_string(s.total_launches) + " launches";
 }
 
+static std::string launchTitle(u64 app) {
+    Result rc = appletRequestLaunchApplication(app, NULL);
+    char text[80];
+    snprintf(text, sizeof text, "Could not launch (0x%x). Run Shelf over a game, not the album.", rc);
+    return R_FAILED(rc) ? text : "Launching...";
+}
+
 // The actions of the title's detail screen. `selected` is the highlighted part.
 static std::string titleActions(PadState& pad, u64 app, const Part& selected) {
     int pick = popupMenu(pad, {"Launch", "Delete the selected part", "Force a language", "Reset required version",
                                "Dump the selected part to SD"});
     if (pick == 4) return dumpPart(app, selected);
-    if (pick == 0) {
-        Result rc = appletRequestLaunchApplication(app, NULL);
-        char text[80];
-        snprintf(text, sizeof text, "Could not launch (0x%x). Run Shelf over a game, not the album.", rc);
-        return R_FAILED(rc) ? text : "Launching...";
-    }
+    if (pick == 0) return launchTitle(app);
     if (pick == 1) {
         if (selected.type == NcmContentMetaType_Application) return "To delete the base game, use X: it takes everything.";
         if (!askYes(pad, "Delete " + selected.label + " v" + std::to_string(selected.version) + "?", "Save data is kept.")) return "";
@@ -209,9 +211,6 @@ static std::string cleanStorage(PadState& pad, NcmStorageId storage, const std::
     return status;
 }
 
-static std::vector<std::string> checkUpdates();  // online.hpp
-static std::string syncClock();
-
 static std::string resetAllVersions() {
     if (R_FAILED(avmInitialize())) return "Cannot open the version service.";
     NsApplicationRecord records[32];
@@ -222,46 +221,6 @@ static std::string resetAllVersions() {
     }
     avmExit();
     return "Reset for " + std::to_string(done) + " titles.";
-}
-
-// Returns false when the user asked to quit the app.
-static bool runTools(PadState& pad) {
-    int sel = 0;
-    std::vector<std::string> results;
-    const char* tools[] = {"Tickets", "Clean up unused content files", "Check for game updates", "Set the clock from the internet",
-                           "Reset all required versions"};
-    constexpr int TOOLS = 5;
-    while (appletMainLoop()) {
-        padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
-        if (k & HidNpadButton_Plus) return false;
-        if (k & HidNpadButton_B) break;
-        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % TOOLS;
-        if (k & HidNpadButton_AnyUp) sel = (sel + TOOLS - 1) % TOOLS;
-        if (k & HidNpadButton_A) {
-            results = {"Working..."};
-            frame("Tools");
-            at(15, 4); printf("Working...");
-            consoleUpdate(NULL);
-            results.clear();
-            if (sel == 0) { if (!runTickets(pad)) return false; continue; }
-            if (sel == 1) {
-                ncmInitialize();
-                results.push_back(cleanStorage(pad, NcmStorageId_SdCard, "SD card"));
-                results.push_back(cleanStorage(pad, NcmStorageId_BuiltInUser, "System memory"));
-                ncmExit();
-            }
-            if (sel == 2) results = checkUpdates();
-            if (sel == 3) results = {syncClock()};
-            if (sel == 4) results = {resetAllVersions()};
-        }
-        frame("Tools");
-        for (int i = 0; i < TOOLS; i++) row(7 + i, tools[i], "", i == sel);
-        for (size_t i = 0; i < results.size() && i < 26; i++) { at(14 + i, 4); printf("%.74s", results[i].c_str()); }
-        at(42, 4); printf("A - open, B - back, (+) - exit");
-        consoleUpdate(NULL);
-    }
-    return true;
 }
 
 // Every installed title by play time. Returns false when the user asked to quit the app.

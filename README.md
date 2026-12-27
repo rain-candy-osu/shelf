@@ -14,8 +14,10 @@ Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nin
 - Browses the SD card: copy, move, rename, delete, extract archives, view text, hex and images, start NRO files
 - Manages installed games: move, delete, check files, dump to SD
 - Backs up and restores saves
-- Connects to a computer over MTP, or runs an FTP server
+- Connects to a computer over MTP, or runs an FTP server or a read-only HTTP server
 - Tickets, unused content cleanup, game update check, activity log
+- Tools: delete a user, a Wi-Fi network or parental controls, start a random game, system information, clock sync,
+  empty title entries, title names from [titledb](https://github.com/blawar/titledb), fill free space with zeros
 
 ## Install
 

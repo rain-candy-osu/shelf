@@ -26,6 +26,7 @@
 #endif
 
 class FtpServer {
+protected:  // http.hpp builds on this
     std::string root, password;  // root has no trailing '/'
     int listener = -1;
     std::atomic<bool> stopping{false};
@@ -197,24 +198,30 @@ class FtpServer {
         closedir(d);
     }
 
+    // Sends the rest of f, or only `length` bytes when it is not -1.
+    bool sendFile(int fd, FILE* f, const std::string& virt, long long length) {
+        note("Sending " + virt);
+        begin(length);
+        std::vector<char> buf(CHUNK);
+        bool ok = true;
+        size_t n;
+        for (unsigned long long left = length; ok && left && (n = fread(buf.data(), 1, std::min<unsigned long long>(buf.size(), left), f)) > 0; left -= n)
+            if ((ok = sendAll(fd, buf.data(), n))) moved += n;
+        if (ferror(f)) { ok = false; note("Reading the SD card failed"); }
+        end();
+        note((ok ? "Sent " : "Stopped sending ") + virt);
+        return ok;
+    }
+
     void download(Session& s, const std::string& virt) {
         FILE* f = fopen((root + virt).c_str(), "rb");
         if (!f || fseeko(f, s.rest, SEEK_SET)) { if (f) fclose(f); reply(s, "550 Cannot read that file"); return; }
         int fd = openData(s);
         if (fd >= 0) {
-            note("Sending " + virt);
             struct stat st;
-            begin(!stat((root + virt).c_str(), &st) ? std::max(0LL, (long long)st.st_size - s.rest) : -1);
-            std::vector<char> buf(CHUNK);
-            bool ok = true;
-            size_t n;
-            while (ok && (n = fread(buf.data(), 1, buf.size(), f)) > 0)
-                if ((ok = sendAll(fd, buf.data(), n))) moved += n;
-            if (ferror(f)) { ok = false; note("Reading the SD card failed"); }
+            bool ok = sendFile(fd, f, virt, !stat((root + virt).c_str(), &st) ? std::max(0LL, (long long)st.st_size - s.rest) : -1);
             hangUp(fd);
-            end();
             reply(s, ok ? "226 Done" : "426 Transfer stopped");
-            note((ok ? "Sent " : "Stopped sending ") + virt);
         }
         fclose(f);
     }
@@ -317,7 +324,7 @@ class FtpServer {
         return true;
     }
 
-    void serve(int fd, uint32_t peer) {
+    virtual void serve(int fd, uint32_t peer) {
         Session s;
         s.ctrl = fd;
         s.peer = peer;
@@ -398,7 +405,7 @@ public:
         if (listener >= 0) close(listener);
         listener = -1;
     }
-    ~FtpServer() { stop(); }
+    virtual ~FtpServer() { stop(); }
     struct Progress { long long done, total; bool running; double seconds; };  // total 0: not known
     Progress progress() {
         std::lock_guard<std::mutex> g(lock);

@@ -41,9 +41,7 @@ static std::string gameName(u64 id) {
     if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &control, sizeof control, &got))
         && R_SUCCEEDED(nsGetApplicationDesiredLanguage(&control.nacp, &lang)) && lang)
         return lang->name;
-    char hex[17];
-    snprintf(hex, sizeof hex, "%016lX", id);
-    return hex;
+    return knownName(id);
 }
 
 static std::string backupSave(const Save& s) {

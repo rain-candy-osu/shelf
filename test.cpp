@@ -14,6 +14,7 @@
 #include "text.hpp"
 #include "stream.hpp"
 #include "net.hpp"
+#include "titledb.hpp"
 #include <unistd.h>
 #include "backend.hpp"
 // Talks to tools/shelfbackend.py over stdin and stdout, the way the console does over USB.
@@ -308,6 +309,16 @@ int main(int argc, char** argv) {
     auto latest = latestVersions("id|rightsId|version\n0100000000002000|x|0\n0100000000002800|x|131072\n"
                                  "0100000000002800|x|65536\n0100000000003001|x|999999\n");
     assert(latest.size() == 1 && latest[0x0100000000002000ull] == 131072);
+
+    std::map<uint64_t, std::string> titles;
+    TitleScanner scanner;
+    scanner.found = [&](uint64_t id, const std::string& name) { titles[id] = name; };
+    std::string json = "{\n    \"1\": {\n        \"id\": \"0100000000002000\",\n        \"name\": \"A \\\"b\\\" \\u00e9\\ud83d\\ude00\",\n    },\n"
+                       "    \"2\": {\n        \"id\": \"0100000000004000\",\n        \"name\": null,\n    },\n"
+                       "    \"3\": {\n        \"id\": null,\n        \"name\": \"No id\",\n    }\n}\n";
+    for (char c : json) scanner.feed(&c, 1);  // cut anywhere
+    assert(titles.size() == 1 && titles[0x0100000000002000ull] == "A \"b\" \u00e9\U0001F600");
+    assert(jsonText("cut \\u00") == "cut " && jsonText("cut \\") == "cut ");
 
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));

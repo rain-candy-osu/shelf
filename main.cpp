@@ -11,6 +11,7 @@
 #include <vector>
 #include "paths.hpp"
 #include "config.hpp"
+#include "titledb.hpp"
 #include "copy.hpp"
 
 static const std::string ROOT = "sdmc:/";
@@ -27,7 +28,7 @@ static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;200m\x1b[37;1m";  // set by 
 static const char* MENU[] = {
     "Browse SD Card", nullptr, "Librarian", "Install from network or card", nullptr,
     "Installed games", "Tools", nullptr, "Tickets", "Saves", nullptr,
-    "Run MTP responder", "Run FTP server", nullptr,
+    "Run MTP responder", "Run FTP server", "Run HTTP server", nullptr,
     "Activity log", "Shelf Settings", "Exit"};
 constexpr int MENU_SIZE = sizeof MENU / sizeof *MENU;
 
@@ -125,12 +126,13 @@ static std::string rightsHex(const FsRightsId& id);  // titles.hpp
 #include "sources.hpp"
 #include "gamecard.hpp"
 #include "online.hpp"
+#include "tools.hpp"
 #include "ftpui.hpp"
 
 static bool shown(int i) {
     if (!MENU[i]) return false;
     int which = i == 0 ? MENU_FILES : i == 5 ? MENU_APPS : i == 9 ? MENU_SAVES : i == 11 ? MENU_USB
-              : i == 12 ? MENU_FTP : -1;
+              : i == 12 ? MENU_FTP : i == 13 ? MENU_HTTP : -1;
     return which < 0 || settings[which].value;
 }
 #include "usb.hpp"
@@ -205,9 +207,10 @@ int main() {
                     else if (sel == 9) { if (!runSaves(pad)) break; continue; }
                     else if (sel == 8) { if (!runTickets(pad)) break; continue; }
                     else if (sel == 12) { if (!runFtp(pad)) break; continue; }
-                    else if (sel == 15) { if (!runConfig(pad)) break; continue; }
+                    else if (sel == 13) { if (!runHttp(pad)) break; continue; }
+                    else if (sel == 16) { if (!runConfig(pad)) break; continue; }
                     else if (sel == 6) { if (!runTools(pad)) break; continue; }
-                    else if (sel == 14) { if (!runActivity(pad)) break; continue; }
+                    else if (sel == 15) { if (!runActivity(pad)) break; continue; }
                     else if (sel == 2) { if (!runBackend(pad)) break; continue; }
                     else if (sel == 3) {
                         int from = popupMenu(pad, {"From the network", "From the game card"});
