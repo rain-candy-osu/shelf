@@ -30,7 +30,7 @@ static const char* MENU[] = {
     "Browse SD Card", nullptr, "Librarian", "Install from network or card", nullptr,
     "Installed games", "Tools", nullptr, "Tickets", "Saves", nullptr,
     "Run MTP responder", "Run FTP server", "Run HTTP server", nullptr,
-    "Activity log", "Shelf Settings", "Exit"};
+    "Activity log", "Shelf Settings", "Languages", "Exit"};
 constexpr int MENU_SIZE = sizeof MENU / sizeof *MENU;
 
 static void at(int row, int col) { printf("\x1b[%d;%dH", row, col); }
@@ -222,6 +222,7 @@ int main() {
                     else if (sel == 12) { if (!runFtp(pad)) break; continue; }
                     else if (sel == 13) { if (!runHttp(pad)) break; continue; }
                     else if (sel == 16) { if (!runConfig(pad)) break; continue; }
+                    else if (sel == 17) { pickLanguage(pad); continue; }
                     else if (sel == 6) { if (!runTools(pad)) break; continue; }
                     else if (sel == 15) { if (!runActivity(pad)) break; continue; }
                     else if (sel == 2) { if (!runBackend(pad)) break; continue; }

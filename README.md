@@ -21,8 +21,8 @@ Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nin
 
 ## Languages
 
-English, Italiano, Deutsch, Français, Español, Português (Brasil) and Русский. Choose yours at the top of
-**Shelf Settings**.
+English, Italiano, Deutsch, Français, Español, Português (Brasil) and Русский. Choose yours under
+**Languages** in the main menu.
 
 The translations are in [`languages.hpp`](languages.hpp), one message after another with every language side by side.
 Corrections are welcome. `make test` checks that each line fits on the screen.

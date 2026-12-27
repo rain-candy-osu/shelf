@@ -6,14 +6,14 @@
 #include <string>
 #include <vector>
 
-enum { LANGUAGE, MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_HTTP,
+enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_HTTP,
        USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN, USB_GAMES, USB_MODS, USB_NAND,
-       FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, INSTALL_CLEAN, SETTINGS };
+       FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, INSTALL_CLEAN,
+       LANGUAGE, SETTINGS };  // the language has its own main menu entry, after what the settings screen lists
 
 struct Setting { const char *section, *key, *label; std::vector<const char*> choices; int value; };
 
 static Setting settings[SETTINGS] = {
-    {"Languages", "language", "Language", {"English", "Italiano", "Deutsch", "Français", "Español", "Português", "Русский"}, 0},
     {"Main menu", "menu_files", "File browser", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_apps", "Installed applications", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_saves", "Save manager", {"Hidden", "Shown"}, 1},
@@ -35,6 +35,7 @@ static Setting settings[SETTINGS] = {
     {nullptr, "sort", "Sort applications by", {"Name", "Size"}, 0},
     {"Install", "install_to", "Default destination", {"SD card", "System memory", "Most free space"}, 0},
     {nullptr, "install_clean", "Package on SD after install", {"Keep", "Delete"}, 0},
+    {nullptr, "language", "Language", {"English", "Italiano", "Deutsch", "Français", "Español", "Português", "Русский"}, 0},
 };
 static std::string ftpPassword;  // used when the password is "Fixed"
 
