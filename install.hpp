@@ -502,14 +502,8 @@ static Asked installAll(PadState& pad, const std::vector<std::string>& names, co
     return options.leave && good ? Asked::Quit : Asked::Start;
 }
 
-// Installs packages from the SD card and then lists how each one went. Returns false when the user asked to quit the app.
-static bool runInstall(PadState& pad, const std::vector<std::string>& paths) {
-    std::vector<std::string> names;
-    for (const auto& p : paths) names.push_back(p.substr(p.rfind('/') + 1));
-    Results results;
-    Asked asked = installAll(pad, names, [&](size_t i) { return fopen(paths[i].c_str(), "rb"); },
-                             [&](size_t i) { return installPicked(paths[i]); }, results);
-    if (asked != Asked::Start) return asked == Asked::Back;
+// Lists how each install went. Returns false when the user asked to quit the app.
+static bool showResults(PadState& pad, const Results& results) {
     int top = 0, count = results.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
@@ -527,4 +521,14 @@ static bool runInstall(PadState& pad, const std::vector<std::string>& paths) {
         consoleUpdate(NULL);
     }
     return true;
+}
+
+// Installs packages from the SD card. Returns false when the user asked to quit the app.
+static bool runInstall(PadState& pad, const std::vector<std::string>& paths) {
+    std::vector<std::string> names;
+    for (const auto& p : paths) names.push_back(p.substr(p.rfind('/') + 1));
+    Results results;
+    Asked asked = installAll(pad, names, [&](size_t i) { return fopen(paths[i].c_str(), "rb"); },
+                             [&](size_t i) { return installPicked(paths[i]); }, results);
+    return asked == Asked::Start ? showResults(pad, results) : asked == Asked::Back;
 }

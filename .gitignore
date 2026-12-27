@@ -3,6 +3,8 @@
 *.elf
 *.nro
 *.nacp
+*.nso
+*.npdm
 *.lst
 *.map
 test_paths

@@ -9,6 +9,8 @@
 #include "lang.hpp"
 #include "pfs0.hpp"
 #include "nspstream.hpp"
+#include <openssl/sha.h>
+#include "nca.hpp"
 #include "records.hpp"
 #include "ncz.hpp"
 #include "tickets.hpp"
@@ -109,6 +111,54 @@ int main(int argc, char** argv) {
     assert(!planRecords({base, up2}, up1, next, old).empty());        // downgrade
     up1.storage = 4;
     assert(!planRecords({base, up1}, up2, next, old).empty());        // old update on NAND
+
+    // A forwarder package, checked the way the console does: from the headers down to every hash.
+    const NcaTools tools = {[](const void* d, size_t n) { std::array<uint8_t, 32> h; SHA256((const uint8_t*)d, n, h.data()); return h; },
+                            [](uint8_t* header) { header[0] = 0xAA; }};
+    const uint64_t title = 0x0512345678ABC000;
+    std::string big(70000, 'x'), program = Nca(tools).addPfs0({{"main", big}, {"main.npdm", "n"}}, 0x10000)
+        .addRomfs({{"nextNroPath", "sdmc:/a b.nro"}, {"nextArgv", "\"sdmc:/a b.nro\""}}).finish(0, title);
+    std::string control = Nca(tools).addRomfs({{"control.nacp", std::string(0x4000, 'c')}, {"icon_AmericanEnglish.dat", big}}).finish(2, title);
+    std::string made = applicationPackage(tools, title, program, control);
+    FILE* package = fmemopen(&made[0], made.size(), "rb");
+    std::vector<PfsFile> parts;
+    assert(readPackage(package, parts) && parts.size() == 3);
+    fclose(package);
+    for (const PfsFile& part : parts) {
+        std::string nca = made.substr(part.offset, part.size);
+        auto num = [](const std::string& s, size_t at, int n) { uint64_t v = 0; memcpy(&v, &s[at], n); return v; };
+        auto digest = [&](const std::string& s) { auto h = tools.hash(s.data(), s.size()); return std::string((char*)h.data(), 32); };
+        char id[3];
+        snprintf(id, sizeof id, "%02x", (uint8_t)digest(nca)[0]);
+        assert(part.name.substr(0, 2) == id && (uint8_t)nca[0] == 0xAA);
+        assert(nca.substr(0x200, 4) == "NCA3" && num(nca, 0x208, 8) == nca.size() && num(nca, 0x210, 8) == title);
+        for (int i = 0; i < 4 && num(nca, 0x240 + i * 16, 4); i++) {
+            size_t from = num(nca, 0x240 + i * 16, 4) * 0x200, to = num(nca, 0x244 + i * 16, 4) * 0x200;
+            std::string fs = nca.substr(0x400 + i * 0x200, 0x200), body = nca.substr(from, to - from);
+            assert(from >= 0xC00 && to <= nca.size() && digest(fs) == nca.substr(0x280 + i * 32, 32));
+            if (fs[2] == 1) {
+                std::string hashes = body.substr(0, num(fs, 0x38, 8)), data = body.substr(num(fs, 0x40, 8), num(fs, 0x48, 8));
+                assert(digest(hashes) == fs.substr(8, 32) && hashBlocks(tools, data, num(fs, 0x28, 4)) == hashes);
+                assert(data.substr(0, 4) == "PFS0");
+                continue;
+            }
+            assert(digest(body.substr(0, 0x4000)) == fs.substr(0xC8, 32));
+            for (int l = 0; l < 5; l++) {
+                size_t at = num(fs, 0x18 + l * 24, 8), next = num(fs, 0x30 + l * 24, 8), size = (num(fs, 0x38 + l * 24, 8) + 0x3FFF) / 0x4000 * 0x4000;
+                std::string want = hashBlocks(tools, body.substr(next, size), 0x4000);
+                assert(body.compare(at, want.size(), want) == 0);
+            }
+            // Look the second file up by its hash, as the console would.
+            std::string rom = body.substr(num(fs, 0x90, 8), num(fs, 0x98, 8)), name = &part == &parts[0] ? "nextArgv" : "icon_AmericanEnglish.dat";
+            uint32_t hash = 123456789;
+            for (unsigned char c : name) hash = (hash >> 5 | hash << 27) ^ c;
+            size_t table = num(rom, 0x38, 8), entry = num(rom, num(rom, 0x28, 8) + hash % (num(rom, 0x30, 8) / 4) * 4, 4);
+            while (entry != 0xFFFFFFFF && rom.substr(table + entry + 0x20, num(rom, table + entry + 0x1C, 4)) != name) entry = num(rom, table + entry + 0x18, 4);
+            assert(entry != 0xFFFFFFFF);
+            std::string found = rom.substr(num(rom, 0x48, 8) + num(rom, table + entry + 8, 8), num(rom, table + entry + 16, 8));
+            assert(found == (&part == &parts[0] ? "\"sdmc:/a b.nro\"" : big));
+        }
+    }
 
     std::vector<uint8_t> nca(0x4000 + 300000);
     for (size_t j = 0; j < nca.size(); j++) nca[j] = j * 7 + j / 999;

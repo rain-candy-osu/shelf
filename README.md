@@ -12,6 +12,8 @@ Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nin
 - Installs NSP, NSZ, XCI and XCZ packages from the SD card, a game card, a computer (Librarian) or a
   network source
 - Browses the SD card: copy, move, rename, delete, extract archives, view text, hex and images, start NRO files
+- Adds NRO files to the Home Menu: press **Y** on one in the file browser. Needs signature patches, like other
+  homebrew titles, and Atmosphère 1.8 or newer
 - Manages installed games: move, delete, check files, dump to SD
 - Backs up and restores saves
 - Connects to a computer over MTP, or runs an FTP server or a read-only HTTP server
@@ -51,7 +53,7 @@ Then:
 2. **USB:** connect the cable and choose **Librarian** in Shelf's main menu.
 3. **Network:** turn on HTTP or FTP in Librarian, and type the address it shows into Shelf under
    **Install from network or card**.
-4. Press **X** on the console to install. Left and right pick the SD card or system memory.
+4. Press **X** on the console, choose where to install and press **Start install**.
 
 The first run may ask to set up a USB driver or rule and a firewall opening. See the
 [Librarian notes](librarian/README.md) for what each does and how to do it by hand. On Windows, the driver and
@@ -103,4 +105,4 @@ Librarian needs Rust: `cargo build --release` in `librarian/`.
 ## Licence
 
 GPL-2.0; see [LICENSE](LICENSE). The MTP code in `libhaze/` comes from Atmosphère's libhaze and has its own
-licence file.
+licence file. The loader in `hbl/` is nx-hbloader with small changes, under the ISC licence in that folder.

@@ -39,10 +39,15 @@ static std::string extractHere(const std::string& path) {
 }
 
 // names are the marked entries, or the selected one. Empty in an empty folder. Returns the status line to show.
-static std::string fileActions(PadState& pad, const std::string& cwd, const std::vector<std::string>& names, Clipboard& clip) {
+// quit is set when the user asked to quit the app.
+static std::string fileActions(PadState& pad, const std::string& cwd, const std::vector<std::string>& names, Clipboard& clip,
+                               bool& quit) {
     std::vector<std::string> actions;
-    std::vector<std::string> packages;
-    for (const auto& n : names) if (isPackageName(n)) packages.push_back(cwd + n);
+    std::vector<std::string> packages, programs;
+    for (const auto& n : names) {
+        if (isPackageName(n)) packages.push_back(cwd + n);
+        if (hasExt(n, ".nro")) programs.push_back(cwd + n);
+    }
     if (!names.empty()) actions = {"Copy", "Move"};
     bool file = false;
     struct stat st;
@@ -53,6 +58,7 @@ static std::string fileActions(PadState& pad, const std::string& cwd, const std:
     if (file) actions.insert(actions.end(), {"View as text", "View as hex"});
     if (file && isArchiveName(names[0])) actions.push_back("Extract");
     if (packages.size() > 1) actions.push_back("Install marked");
+    if (!programs.empty()) actions.push_back("Add to Home Menu");
     if (!clip.paths.empty()) actions.push_back("Paste here");
     actions.push_back("New folder");
 
@@ -86,7 +92,11 @@ static std::string fileActions(PadState& pad, const std::string& cwd, const std:
         return count + error;
     }
     if (chosen == "Install marked") {
-        runInstall(pad, packages);
+        quit = !runInstall(pad, packages);
+        return "";
+    }
+    if (chosen == "Add to Home Menu") {
+        quit = !runForwarders(pad, programs);
         return "";
     }
     std::string text, name = names.empty() ? "" : names[0], status;

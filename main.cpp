@@ -141,6 +141,7 @@ static bool splitFat(const std::string& path) {
 #include "apps.hpp"
 #include "saves.hpp"
 #include "install.hpp"
+#include "forwarder.hpp"
 #include "move.hpp"
 #include "verify.hpp"
 #include "viewer.hpp"
@@ -274,7 +275,9 @@ int main() {
                 }
             }
             if ((k & HidNpadButton_Y) && browsing) {
-                std::string result = fileActions(pad, cwd, targets, clip);
+                bool quit = false;
+                std::string result = fileActions(pad, cwd, targets, clip, quit);
+                if (quit) break;
                 marked.clear();
                 status.clear();
                 items = list(cwd, status);
