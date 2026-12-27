@@ -357,7 +357,7 @@ static const Text TEXTS[] = {
         "Impossibile aprire il file.", "Die Datei kann nicht geöffnet werden.", "Impossible d'ouvrir le fichier.",
         "No se puede abrir el archivo.", "Não foi possível abrir o arquivo.", "Не удалось открыть файл."}},
     {0, {"Too big for the text viewer. Use Y, View as hex.",
-        "Troppo grande per il testo. Usa Y, Mostra come esadecimale.", "Zu groß für die Textanzeige. Y, Als Hex anzeigen nutzen.", "Trop gros pour le mode texte. Utilisez Y, Afficher en hexadécimal.",
+        "Troppo grande per il testo. Usa Y, Mostra come esadecimale.", "Zu groß für die Textanzeige. Drücke Y, um sie als Hex anzuzeigen.", "Trop gros pour le mode texte. Utilisez Y, Afficher en hexadécimal.",
         "Demasiado grande como texto. Usa Y, Ver como hexadecimal.", "Grande demais como texto. Use Y, Ver como hexadecimal.", "Слишком большой файл. Нажмите Y, \"Открыть как hex\"."}},
     {0, {"Could not save.",
         "Impossibile salvare.", "Speichern fehlgeschlagen.", "Enregistrement impossible.",
