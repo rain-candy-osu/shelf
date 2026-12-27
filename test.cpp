@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <clocale>
@@ -5,6 +6,7 @@
 #include "copy.hpp"
 #include "paths.hpp"
 #include "config.hpp"
+#include "lang.hpp"
 #include "pfs0.hpp"
 #include "nspstream.hpp"
 #include "records.hpp"
@@ -319,6 +321,45 @@ int main(int argc, char** argv) {
     for (char c : json) scanner.feed(&c, 1);  // cut anywhere
     assert(titles.size() == 1 && titles[0x0100000000002000ull] == "A \"b\" \u00e9\U0001F600");
     assert(jsonText("cut \\u00") == "cut " && jsonText("cut \\") == "cut ");
+
+    // Every translation fits its place on the screen, can be drawn, and keeps the names and numbers.
+    int languages = settings[LANGUAGE].choices.size(), wrong = 0;
+    assert(languages == sizeof TEXTS[0].in / sizeof *TEXTS[0].in);
+    for (const Text& t : TEXTS)
+        for (int l = 0; l < languages; l++) {
+            std::string text = t.in[l], shown = glyphs(text), english = t.in[0];
+            bool good = !text.empty() && shown.size() <= (size_t)(t.width ? t.width : 74)
+                && std::count(shown.begin(), shown.end(), '?') == std::count(text.begin(), text.end(), '?');
+            for (char c = '1'; c <= '9'; c++)
+                good = good && (english.find(std::string("%") + c) != std::string::npos)
+                            == (text.find(std::string("%") + c) != std::string::npos || text.find(std::string("&") + c) != std::string::npos);
+            if (!good) wrong++, fprintf(stderr, "%d %zu: %s\n", l, shown.size(), t.in[l]);
+        }
+    assert(!wrong);
+    for (const char* name : settings[LANGUAGE].choices) assert(glyphs(name).find('?') == std::string::npos);
+    assert(tr("Installed.") == "Installed.");
+    settings[LANGUAGE].value = 1;
+    assert(tr("Installed.") == "Installato." && tr("  Update v3: FAILED, a file has the wrong size")
+           == "  Aggiornamento v3: ERRORE, un file ha la dimensione sbagliata");
+    for (const Text& t : TEXTS) {  // no pattern is hidden behind an earlier one
+        auto fill = [](std::string text) {
+            for (size_t i = 0; i + 1 < text.size(); i++)
+                if (strchr("%&", text[i]) && isdigit((unsigned char)text[i + 1])) text.replace(i, 2, "7");
+            return text;
+        };
+        if (tr(fill(t.in[0])) != fill(t.in[1])) { fprintf(stderr, "hidden: %s\n", t.in[0]); wrong++; }
+    }
+    assert(!wrong);
+    assert(tr("3 of 4 done. Move failed.") == "3 di 4 completati. Spostamento non riuscito." && tr("4 of 4 done. ") == "4 di 4 completati. ");
+    assert(tr("Delete the user Tools?") == "Eliminare l'utente Tools?");  // a name stays as it is
+    assert(tr("a.nsp: Not enough free space there.") == "a.nsp: Spazio libero insufficiente.");
+    assert(tr("Could not delete them (0x1a).") == "Eliminazione non riuscita (0x1a)." && tr("Something new") == "Something new");
+    settings[LANGUAGE].value = 0;
+    assert(glyphs("\u00c8 \u0416 \u0410 \u65e5 \xb3").size() == 9 && glyphs("\u0410\u65e5\xb3") == "A?\xb3");
+    assert(column("\u00e8", 3) == "\u00e8  " && column("abcd", 3) == "abc");
+    static uint16_t font[256][16];
+    addGlyphs(font);
+    assert(font[(unsigned char)glyphs("\u0413")[0]][0] == 0x0FFF && font['A'][0] == 0);
 
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));

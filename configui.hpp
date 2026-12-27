@@ -36,11 +36,11 @@ static bool runConfig(PadState& pad) {
         int line = 7, top = sel < 20 ? 0 : SETTINGS - 20;
         for (int i = top; i < SETTINGS && i < top + 24 && line < 40; i++) {
             const Setting& s = settings[i];
-            if (s.section) { if (i != top) line++; at(line++, 3); printf("-- %s --", s.section); }
-            row(line++, std::string("  ") + s.label, s.choices[s.value], i == sel);
+            if (s.section) { if (i != top) line++; at(line++, 3); say("-- " + tr(s.section) + " --"); }
+            row(line++, "  " + tr(s.label), tr(s.choices[s.value]), i == sel);
         }
-        at(41, 4); printf("%s", status.c_str());
-        at(42, 4); printf("A / left / right - change, B - save and back");
+        at(41, 4); say(status);
+        at(42, 4); say("A / left / right - change, B - save and back");
         consoleUpdate(NULL);
     }
     mkdir("sdmc:/shelf", 0777);

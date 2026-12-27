@@ -137,7 +137,7 @@ static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::strin
 // Returns false when the user asked to quit the app.
 static bool runApps(PadState& pad) {
     frame("Installed titles");
-    at(7, 4); printf("Reading your titles...");
+    at(7, 4); say("Reading your titles...");
     consoleUpdate(NULL);
 
     ncmInitialize();
@@ -253,35 +253,34 @@ static bool runApps(PadState& pad) {
             snprintf(id, sizeof id, "%016lX", t.id);
             const std::pair<const char*, std::string> fields[] = {
                 {"TitleId", id}, {"Name", t.name}, {"Author", t.publisher}, {"Version", t.version},
-                {"Language", t.languages}, {"Played", played}, {"Total size", formatSize(t.size)}, {"Stored on", t.where}};
+                {"Language", t.languages}, {"Played", tr(played)}, {"Total size", formatSize(t.size)}, {"Stored on", tr(t.where)}};
             int line = 7;
-            for (const auto& f : fields) { at(line++, 37); printf("%-10s : %.31s", f.first, f.second.c_str()); }
+            for (const auto& f : fields) { at(line++, 37); printf("%s : %.31s", glyphs(column(tr(f.first), 10)).c_str(), glyphs(f.second).c_str()); }
             std::string rule(78, '\xc4');
             at(24, 2); printf("%s", rule.c_str());
-            at(24, 6); printf(" Content records ");
+            at(24, 6); say(" " + tr("Content records") + " ");
             int top = scroll / 13 * 13;
             for (int i = top; i < (int)t.parts.size() && i < top + 13; i++) {
                 const Part& p = t.parts[i];
-                char left[96];
-                snprintf(left, sizeof left, "[ %-4s ] %-11s \xb3 %-16s \xb3 Version %u [v%u]", p.where.c_str(),
-                         p.label == "Base game" ? "Application" : p.label.c_str(), p.content.c_str(), p.version >> 16, p.version);
+                std::string left = "[ " + column(tr(p.where), 5) + "] " + column(tr(p.label == "Base game" ? "Application" : p.label), 11)
+                                 + " \xb3 " + column(p.content, 16) + " \xb3 " + tr("Version") + " " + std::to_string(p.version >> 16)
+                                 + " [v" + std::to_string(p.version) + "]";
                 row(26 + i - top, left, formatSize(p.size), i == scroll);
             }
-            at(42, 4); printf("A - actions, Y - check, L - move, X - delete, B - back");
-            at(40, 4); printf("%s", status.c_str());
+            at(42, 4); say("A - actions, Y - check, L - move, X - delete, B - back");
+            at(40, 4); say(status);
             if (hasIcon && !confirm) drawIcon(24, 96);
         } else {
             frame("Installed titles: " + std::to_string(count) + (bySize ? ", largest first" : ", A to Z"));
             int top = sel / ROWS * ROWS;
             for (int i = top; i < count && i < top + ROWS; i++) {
                 const Title& t = titles[i];
-                char left[96];
-                snprintf(left, sizeof left, "%s %-5s %.54s", marked.count(t.id) ? "*" : " ", t.where.c_str(), t.name.c_str());
+                std::string left = (marked.count(t.id) ? "* " : "  ") + column(tr(t.where), 5) + " " + t.name;
                 row(7 + i - top, left, formatSize(t.size), i == sel);
             }
-            at(40, 4); printf("%s", status.c_str());
-            if (R_FAILED(rc)) { at(41, 4); printf("Could not read the title list (0x%x)", rc); }
-            at(42, 4); printf("A info Y check L move X delete R sort ZR mark ZL all B back (+) exit");
+            at(40, 4); say(status);
+            if (R_FAILED(rc)) { at(41, 4); say(failed("Could not read the title list", rc)); }
+            at(42, 4); say("A info Y check L move X delete R sort ZR mark ZL all B back (+) exit");
         }
         if (confirm) {
             const Title& t = titles[sel];
@@ -313,7 +312,7 @@ static bool runApps(PadState& pad) {
                     lines[7] = "Free there: " + formatSize(free);
                 }
             }
-            for (int i = 0; i < 11; i++) { at(16 + i, 20); printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout); }
+            for (int i = 0; i < 11; i++) { at(16 + i, 20); printf(POPUP "  %-38.38s", glyphs(lines[i] == t.name ? lines[i] : tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
         }
         consoleUpdate(NULL);
     }

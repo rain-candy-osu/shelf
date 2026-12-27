@@ -160,9 +160,9 @@ static bool runTickets(PadState& pad) {
         int top = sel / ROWS * ROWS;
         for (int i = top; i < count && i < top + ROWS; i++)
             row(7 + i - top, names[i].substr(0, 40) + "  " + rightsHex(tickets[i].id).substr(0, 16),
-                tickets[i].personal ? "personal" : "common", i == sel);
-        at(40, 4); printf("%s", status.c_str());
-        at(42, 4); printf("X - delete, B - back, (+) - exit");
+                tr(tickets[i].personal ? "personal" : "common"), i == sel);
+        at(40, 4); say(status);
+        at(42, 4); say("X - delete, B - back, (+) - exit");
         consoleUpdate(NULL);
     }
     serviceClose(&es);
@@ -226,7 +226,7 @@ static std::string resetAllVersions() {
 // Every installed title by play time. Returns false when the user asked to quit the app.
 static bool runActivity(PadState& pad) {
     frame("Activity log");
-    at(7, 4); printf("Reading play statistics...");
+    at(7, 4); say("Reading play statistics...");
     consoleUpdate(NULL);
     struct Line { std::string name; u64 time; u32 launches; };
     std::vector<Line> lines;
@@ -256,11 +256,11 @@ static bool runActivity(PadState& pad) {
         int top = sel / ROWS * ROWS;
         for (int i = top; i < count && i < top + ROWS; i++) {
             u64 minutes = lines[i].time / 60000000000ULL;
-            row(7 + i - top, lines[i].name.substr(0, 44) + "  (" + std::to_string(lines[i].launches) + " launches)",
+            row(7 + i - top, lines[i].name.substr(0, 44) + "  (" + tr(std::to_string(lines[i].launches) + " launches") + ")",
                 std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m", i == sel);
         }
-        if (!count) { at(7, 4); printf("Nothing has been played yet."); }
-        at(42, 4); printf("B - back, (+) - exit");
+        if (!count) { at(7, 4); say("Nothing has been played yet."); }
+        at(42, 4); say("B - back, (+) - exit");
         consoleUpdate(NULL);
     }
     return true;

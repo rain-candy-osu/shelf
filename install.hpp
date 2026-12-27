@@ -38,7 +38,7 @@ static void pickTarget(u64 k, int line) {
     for (int i = 0; i < 2; i++) {
         s64 free = 0;
         nsGetFreeSpaceSize(ids[i], &free);
-        row(line + i, std::string("Install to ") + names[i], formatSize(free) + " free", installTarget == ids[i]);
+        row(line + i, tr(std::string("Install to ") + names[i]), formatSize(free) + " " + tr("free"), installTarget == ids[i]);
     }
 }
 
@@ -322,7 +322,7 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
 
     // Last chance to cancel is behind us: nothing below checks for it.
     frame("Installing");
-    at(7, 4); printf("Registering the title. This step cannot be cancelled.");
+    at(7, 4); say("Registering the title. This step cannot be cancelled.");
     consoleUpdate(NULL);
 
     NcmContentMetaKey key = keyOf(add);
@@ -436,11 +436,11 @@ static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths)
         frame("Install " + std::to_string(paths.size()) + " packages");
         for (int i = top; i < count && i < top + 16; i++) {
             const std::string& path = done ? results[i].first : paths[i];
-            at(7 + (i - top) * 2, 4); printf("%.74s", path.substr(path.rfind('/') + 1).c_str());
+            at(7 + (i - top) * 2, 4); printf("%.74s", glyphs(path.substr(path.rfind('/') + 1)).c_str());
             if (done) { at(8 + (i - top) * 2, 6); printResult(results[i].second, 72); }
         }
         if (!done) pickTarget(k, 39);
-        at(42, 4); printf(done ? "B - back, up / down - scroll" : "X - install all, left / right - destination, B - cancel");
+        at(42, 4); say(done ? "B - back, up / down - scroll" : "X - install all, left / right - destination, B - cancel");
         consoleUpdate(NULL);
     }
     return true;
@@ -465,10 +465,10 @@ static bool runInstall(PadState& pad, const std::string& path) {
             done = true;
         }
         frame("Install");
-        at(7, 4); printf("%.74s", path.c_str());
+        at(7, 4); printf("%.74s", glyphs(path).c_str());
         if (done) { at(9, 4); printResult(status, 74); }
         else pickTarget(k, 9);
-        at(42, 4); printf(done ? "B - back, (+) - exit" : "X - install, left / right - destination, B - cancel");
+        at(42, 4); say(done ? "B - back, (+) - exit" : "X - install, left / right - destination, B - cancel");
         consoleUpdate(NULL);
     }
     return true;

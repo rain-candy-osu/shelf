@@ -86,8 +86,8 @@ static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::strin
         if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - ROWS));
         if (k & HidNpadButton_AnyUp) top = std::max(0, top - 1);
         frame(checked < checks.size() ? "Check cancelled" : "Check finished");
-        for (int i = top; i < count && i < top + ROWS; i++) { at(7 + i - top, 4); printf("%.74s", report[i].c_str()); }
-        at(42, 4); printf("B - back, up / down - scroll, (+) - exit");
+        for (int i = top; i < count && i < top + ROWS; i++) { at(7 + i - top, 4); say(report[i]); }
+        at(42, 4); say("B - back, up / down - scroll, (+) - exit");
         consoleUpdate(NULL);
     }
     return true;

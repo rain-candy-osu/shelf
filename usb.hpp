@@ -159,7 +159,7 @@ static bool runUsb(PadState& pad) {
     mkdir("sdmc:/shelf", 0777);
     mkdir("sdmc:/shelf/inbox", 0777);
     frame("USB file transfer");
-    at(7, 4); printf("Preparing...");
+    at(7, 4); say("Preparing...");
     consoleUpdate(NULL);
     std::vector<Save> saves;
     if (R_SUCCEEDED(accountInitialize(AccountServiceType_Application))) {
@@ -238,14 +238,14 @@ static bool runUsb(PadState& pad) {
         mutexUnlock(&usbLock);
 
         frame("MTP Responder (press B to stop)");
-        at(7, 4); printf("%s", started ? "Ready. Connect the console to your computer with USB."
+        at(7, 4); say(started ? "Ready. Connect the console to your computer with USB."
                                        : "Could not start USB transfer.");
         mutexLock(&usbLock);
-        at(8, 4); if (settings[USB_INBOX].value) printf("To install, copy a package into shelf/inbox on the SD card.");
+        at(8, 4); if (settings[USB_INBOX].value) say("To install, copy a package into shelf/inbox on the SD card.");
         int row = 10;
         for (const auto& l : usbLog) {
             at(row++, 4);
-            if (l.find(": ") == std::string::npos) printf("%.74s", l.c_str());
+            if (l.find(": ") == std::string::npos) say(l);
             else printResult(l, 74);
         }
         if (usbTotal) {
@@ -257,7 +257,7 @@ static bool runUsb(PadState& pad) {
             drawProgress(usbDone, usbTotal, secondsSince(usbStart), current);
         }
         mutexUnlock(&usbLock);
-        at(43, 4); printf("(+) - exit");
+        at(43, 4); say("(+) - exit");
         consoleUpdate(NULL);
     }
 

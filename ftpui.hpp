@@ -37,16 +37,16 @@ static bool runServer(PadState& pad, FtpServer& server, const std::string& schem
         u32 ip = 0;
         if (nifm) nifmGetCurrentIpAddress(&ip);
         frame(scheme == "ftp" ? "FTP server" : "HTTP server (read-only)");
-        if (!started) { at(7, 4); printf("Could not start the server."); }
-        else if (!ip) { at(7, 4); printf("No network. Connect to Wi-Fi."); }
+        if (!started) { at(7, 4); say("Could not start the server."); }
+        else if (!ip) { at(7, 4); say("No network. Connect to Wi-Fi."); }
         else {
-            at(7, 4); printf("Address   %s://%u.%u.%u.%u:%d", scheme.c_str(), ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, port);
-            at(8, 4); printf("User      shelf");
-            at(9, 4); printf("Password  %s", password);
-            at(10, 4); printf("Not encrypted: use only on a network you trust.");
+            at(7, 4); printf("%s %s://%u.%u.%u.%u:%d", glyphs(column(tr("Address"), 12)).c_str(), scheme.c_str(), ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, port);
+            at(8, 4); say(column(tr("User"), 12) + " shelf");
+            at(9, 4); printf("%s %s", glyphs(column(tr("Password"), 12)).c_str(), password);
+            at(10, 4); say("Not encrypted: use only on a network you trust.");
         }
         int line = 12;
-        for (const auto& l : server.log()) { at(line++, 4); printf("%.74s", l.c_str()); }
+        for (const auto& l : server.log()) { at(line++, 4); printf("%.74s", glyphs(l).c_str()); }
         FtpServer::Progress p = server.progress();
         if (!p.running || p.done < seenDone) seenDone = 0, current = 0, seenTick = armGetSystemTick();
         if (p.running) {
@@ -58,7 +58,7 @@ static bool runServer(PadState& pad, FtpServer& server, const std::string& schem
             if (p.total) drawProgress(p.done, p.total, p.seconds, current);
             else { at(41, 3); printf("%s, %.1f MB/sec", progressText(p.done, 0, 0, 0).c_str(), current / (1 << 20)); }
         }
-        at(43, 4); printf("B - stop and go back, (+) - exit");
+        at(43, 4); say("B - stop and go back, (+) - exit");
         consoleUpdate(NULL);
     }
 

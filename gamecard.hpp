@@ -93,11 +93,11 @@ static bool runCard(PadState& pad) {
             }
         }
         frame("Game card");
-        row(7, "Install", formatSize(card.size), sel == 0);
-        row(8, "Dump to SD as NSP", "", sel == 1);
+        row(7, tr("Install"), formatSize(card.size), sel == 0);
+        row(8, tr("Dump to SD as NSP"), "", sel == 1);
         pickTarget(k, 10);
-        at(40, 4); printf("%.74s", status.c_str());
-        at(42, 4); printf("A - start, left / right - destination, B - back");
+        at(40, 4); say(status);
+        at(42, 4); say("A - start, left / right - destination, B - back");
         consoleUpdate(NULL);
     }
     return true;

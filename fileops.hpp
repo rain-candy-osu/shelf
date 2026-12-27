@@ -8,7 +8,7 @@ static bool askName(const char* title, const std::string& initial, std::string& 
     char text[256] = {};
     if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
     swkbdConfigMakePresetDefault(&kbd);
-    swkbdConfigSetHeaderText(&kbd, title);
+    swkbdConfigSetHeaderText(&kbd, tr(title).c_str());
     swkbdConfigSetInitialText(&kbd, initial.c_str());
     Result rc = swkbdShow(&kbd, text, sizeof text);
     swkbdClose(&kbd);

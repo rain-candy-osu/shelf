@@ -109,7 +109,7 @@ static std::string moveParts(u64 app, NcmStorageId from, NcmStorageId to, NcmCon
         }
 
     frame("Moving");
-    at(7, 4); printf("Switching over. This step cannot be cancelled.");
+    at(7, 4); say("Switching over. This step cannot be cancelled.");
     consoleUpdate(NULL);
     for (Moving& p : parts) {
         if (R_FAILED(ncmContentMetaDatabaseSet(&dstDb, &p.key, p.data.data(), p.data.size())))

@@ -10,7 +10,7 @@ static bool typeText(const char* title, const std::string& initial, std::string&
     char text[512] = {};
     if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
     swkbdConfigMakePresetDefault(&kbd);
-    swkbdConfigSetHeaderText(&kbd, title);
+    swkbdConfigSetHeaderText(&kbd, tr(title).c_str());
     swkbdConfigSetInitialText(&kbd, initial.c_str());
     swkbdConfigSetStringLenMax(&kbd, sizeof text - 1);
     Result rc = swkbdShow(&kbd, text, sizeof text);
@@ -99,9 +99,8 @@ static void viewText(PadState& pad, const std::string& path, std::string& status
             printf("%s%-76.76s", i == sel ? SELECT : NORMAL, (int)shown.size() > left ? shown.c_str() + left : "");
             fputs(NORMAL, stdout);
         }
-        at(41, 4); printf("%s", note.c_str());
-        at(42, 4); printf(leaving ? "Unsaved changes: X - save, Y - discard, B - keep editing"
-                                  : "A edit line  X new line  Y delete line  L/R page  B back");
+        at(41, 4); say(note);
+        at(42, 4); say(leaving ? "Unsaved changes: X - save, Y - discard, B - keep editing" : "A edit line  X new line  Y delete line  L/R page  B back");
         consoleUpdate(NULL);
     }
 }
@@ -153,8 +152,8 @@ static void viewHex(PadState& pad, const std::string& path, std::string& status)
             printf("%s%-76s", i == sel ? SELECT : NORMAL, hexRow(i * 16, page + at_, std::min<size_t>(16, got - at_)).c_str());
             fputs(NORMAL, stdout);
         }
-        at(41, 4); printf("%s", note.c_str());
-        at(42, 4); printf("A edit row (writes at once)  L/R page  ZL/ZR start/end  B back");
+        at(41, 4); say(note);
+        at(42, 4); say("A edit row (writes at once)  L/R page  ZL/ZR start/end  B back");
         consoleUpdate(NULL);
     }
 }

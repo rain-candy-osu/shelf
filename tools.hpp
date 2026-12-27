@@ -3,12 +3,6 @@
 
 using Lines = std::vector<std::string>;
 
-static std::string failed(const char* what, Result rc) {
-    char text[96];
-    snprintf(text, sizeof text, "%s (0x%x).", what, rc);
-    return text;
-}
-
 // Every title with an icon on the home menu, in the console's own order.
 static std::vector<u64> titleIds() {
     std::vector<u64> out;
@@ -38,9 +32,7 @@ static std::string randomGame() {
 static Lines systemInfo() {
     Lines out;
     auto add = [&](const char* label, const std::string& value) {
-        char line[96];
-        snprintf(line, sizeof line, "%-16s %.70s", label, value.c_str());
-        out.push_back(line);
+        out.push_back(column(tr(label), 18) + " " + value);
     };
     u32 v = hosversionGet();
     add("Firmware", std::to_string(HOSVER_MAJOR(v)) + "." + std::to_string(HOSVER_MINOR(v)) + "." + std::to_string(HOSVER_MICRO(v)));
@@ -73,7 +65,7 @@ static Lines systemInfo() {
         char text[16];
         nifmGetCurrentIpAddress(&ip);
         snprintf(text, sizeof text, "%u.%u.%u.%u", ip & 255, ip >> 8 & 255, ip >> 16 & 255, ip >> 24);
-        add("IP address", ip ? text : "not connected");
+        add("IP address", ip ? text : tr("not connected"));
         nifmExit();
     }
     add("Installed titles", std::to_string(titleIds().size()));
@@ -282,20 +274,20 @@ static bool runTools(PadState& pad) {
         if (k & HidNpadButton_A) {
             results.clear();
             frame("Tools");
-            at(FIRST, 4); printf("Working...");
+            at(FIRST, 4); say("Working...");
             consoleUpdate(NULL);
             if (!tools[sel].run) { if (!runTickets(pad)) return false; continue; }
             results = tools[sel].run(pad);
         }
         frame("Tools");
-        for (int i = 0; i < TOOLS; i++) row(7 + i, tools[i].label, "", i == sel);
+        for (int i = 0; i < TOOLS; i++) row(7 + i, tr(tools[i].label), "", i == sel);
         for (int i = 0; i < (int)results.size() && FIRST + i < 42; i++) {
             at(FIRST + i, 4);
             // shortcut: 19 lines fit, make the list scroll if someone has more updates than that.
-            if (FIRST + i == 41 && (int)results.size() > i + 1) printf("... and %d more", (int)results.size() - i);
-            else printf("%.74s", results[i].c_str());
+            if (FIRST + i == 41 && (int)results.size() > i + 1) say("... and " + std::to_string(results.size() - i) + " more");
+            else say(results[i]);
         }
-        at(42, 4); printf("A - open, B - back, (+) - exit");
+        at(42, 4); say("A - open, B - back, (+) - exit");
         consoleUpdate(NULL);
     }
     return true;

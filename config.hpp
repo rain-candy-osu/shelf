@@ -6,13 +6,14 @@
 #include <string>
 #include <vector>
 
-enum { MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_HTTP,
+enum { LANGUAGE, MENU_FILES, MENU_APPS, MENU_SAVES, MENU_USB, MENU_FTP, MENU_HTTP,
        USB_SD, USB_SAVES, USB_ALBUM, USB_INBOX, USB_CLEAN, USB_SCREEN, USB_GAMES, USB_MODS, USB_NAND,
        FTP_PORT, FTP_FIXED, LOOK_COLOR, LOOK_SORT, INSTALL_TO, INSTALL_CLEAN, SETTINGS };
 
 struct Setting { const char *section, *key, *label; std::vector<const char*> choices; int value; };
 
 static Setting settings[SETTINGS] = {
+    {"Languages", "language", "Language", {"English", "Italiano", "Deutsch", "Français", "Español", "Português", "Русский"}, 0},
     {"Main menu", "menu_files", "File browser", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_apps", "Installed applications", {"Hidden", "Shown"}, 1},
     {nullptr, "menu_saves", "Save manager", {"Hidden", "Shown"}, 1},

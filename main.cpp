@@ -11,6 +11,7 @@
 #include <vector>
 #include "paths.hpp"
 #include "config.hpp"
+#include "lang.hpp"
 #include "titledb.hpp"
 #include "copy.hpp"
 
@@ -34,6 +35,9 @@ constexpr int MENU_SIZE = sizeof MENU / sizeof *MENU;
 
 static void at(int row, int col) { printf("\x1b[%d;%dH", row, col); }
 
+// Prints one of Shelf's own messages in the chosen language.
+static void say(const std::string& text) { printf("%.74s", glyphs(tr(text)).c_str()); }
+
 static std::string space(NcmStorageId id) {
     s64 free = 0, total = 0;
     if (R_FAILED(nsGetFreeSpaceSize(id, &free)) || R_FAILED(nsGetTotalSpaceSize(id, &total))) return "?";
@@ -47,7 +51,8 @@ static TsSession temperature;
 static bool hasTemperature = false;
 static bool emummc = false;
 
-static void frame(const std::string& title) {
+static void frame(const std::string& name) {
+    std::string title = glyphs(tr(name));
     fputs(NORMAL, stdout); printf("\x1b[2J");
     // The console font is code page 437: these bytes are the thin box lines.
     std::string line(78, '\xc4');
@@ -78,8 +83,10 @@ static void frame(const std::string& title) {
 }
 
 static void row(int r, const std::string& left, const std::string& right, bool selected) {
+    std::string end = glyphs(right);
+    int width = 76 - std::max<int>(12, end.size());
     at(r, 3);
-    printf("%s%-64.64s%12s", selected ? SELECT : NORMAL, left.c_str(), right.c_str()); fputs(NORMAL, stdout);
+    printf("%s%-*.*s%12s", selected ? SELECT : NORMAL, width, width, glyphs(left).c_str(), end.c_str()); fputs(NORMAL, stdout);
 }
 
 static std::vector<Entry> list(const std::string& path, std::string& status) {
@@ -142,6 +149,12 @@ static bool shown(int i) {
 int main() {
     splitBig = splitFat;
     consoleInit(NULL);
+    static u16 letters[256][16];
+    ConsoleFont font = consoleGetDefault()->font;
+    memcpy(letters, font.gfx, sizeof letters);
+    addGlyphs(letters);
+    font.gfx = letters;
+    consoleSetFont(NULL, &font);
     nsInitialize();
     psmInitialize();
     if (R_SUCCEEDED(splInitialize())) {
@@ -288,23 +301,23 @@ int main() {
                     else if (shown(i)) {
                         if (gap && line > 7) line++;
                         gap = false;
-                        row(line++, MENU[i], "", i == sel);
+                        row(line++, tr(MENU[i]), "", i == sel);
                     }
                 }
-            at(41, 4); printf("%s", status.c_str());
+            at(41, 4); say(status);
         } else {
             frame(cwd);
             int top = sel / ROWS * ROWS;
             for (int i = top; i < (int)items.size() && i < top + ROWS; i++)
                 row(7 + i - top, (marked.count(items[i].name) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""),
                     items[i].dir ? "" : formatSize(items[i].size), i == sel);
-            at(41, 4); printf("%s", status.c_str());
-            at(42, 4); printf("A open  B back  X delete  Y actions  ZR mark  ZL all  (-) jump  (+) exit");
+            at(41, 4); say(status);
+            at(42, 4); say("A open  B back  X delete  Y actions  ZR mark  ZL all  (-) jump  (+) exit");
             if (confirm) {
-                const std::string lines[] = {"", "Delete?", targets.size() > 1 ? std::to_string(targets.size()) + " marked items" : targets[0], "Folders go with everything inside.", "A - yes    B - no", ""};
+                const std::string lines[] = {"", tr("Delete?"), targets.size() > 1 ? tr(std::to_string(targets.size()) + " marked items") : targets[0], tr("Folders go with everything inside."), tr("A - yes    B - no"), ""};
                 for (int i = 0; i < 6; i++) {
                     at(18 + i, 20);
-                    printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout);
+                    printf(POPUP "  %-38.38s", glyphs(lines[i]).c_str()); fputs(NORMAL, stdout);
                 }
             }
         }

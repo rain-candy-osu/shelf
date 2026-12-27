@@ -143,12 +143,12 @@ static std::string pickBackup(PadState& pad, const Save& s) {
         int top = sel / ROWS * ROWS;
         for (int i = top; i < count && i < top + ROWS; i++)
             row(7 + i - top, backupLabel(list[i]), "", i == sel);
-        if (!count) { at(7, 4); printf("No backups for this game yet."); }
-        at(42, 4); printf("A - restore, B - cancel");
+        if (!count) { at(7, 4); say("No backups for this game yet."); }
+        at(42, 4); say("A - restore, B - cancel");
         if (confirm) {
             const std::string lines[] = {"", "Overwrite the save of", s.user + "?", "",
                                          "It is backed up first.", "", "X - overwrite    B - cancel", ""};
-            for (int i = 0; i < 8; i++) { at(18 + i, 20); printf(POPUP "  %-38.38s", lines[i].c_str()); fputs(NORMAL, stdout); }
+            for (int i = 0; i < 8; i++) { at(18 + i, 20); printf(POPUP "  %-38.38s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
         }
         consoleUpdate(NULL);
     }
@@ -234,7 +234,7 @@ static std::string saveActions(PadState& pad, std::vector<Save>& saves, int sel)
 // Returns false when the user asked to quit the app.
 static bool runSaves(PadState& pad) {
     frame("Save backup");
-    at(7, 4); printf("Looking for saves...");
+    at(7, 4); say("Looking for saves...");
     consoleUpdate(NULL);
 
     std::string status;
@@ -276,13 +276,12 @@ static bool runSaves(PadState& pad) {
             frame("Save backup (" + std::to_string(count) + " found)");
             int top = sel / ROWS * ROWS;
             for (int i = top; i < count && i < top + ROWS; i++) {
-                char left[128];
-                snprintf(left, sizeof left, "%-12.12s  %.58s", saves[i].user.c_str(), saves[i].game.c_str());
-                row(7 + i - top, left, "", i == sel);
+                row(7 + i - top, column(tr(saves[i].user), 12) + "  " + saves[i].game, "", i == sel);
             }
-            at(40, 4); printf("%.74s", status.c_str());
-            if (status.size() > 74) { at(41, 4); printf("%.74s", status.c_str() + 74); }
-            at(42, 4); printf("A - back up, Y - restore, X - delete or enlarge, B - back, (+) - exit");
+            at(40, 4); say(status);
+            std::string text = glyphs(tr(status));
+            if (text.size() > 74) { at(41, 4); printf("%.74s", text.c_str() + 74); }
+            at(42, 4); say("A - back up, Y - restore, X - delete or enlarge, B - back, (+) - exit");
             consoleUpdate(NULL);
         }
     }

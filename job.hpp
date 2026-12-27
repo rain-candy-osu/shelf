@@ -5,6 +5,12 @@
 
 static struct { std::string title; u64 done, total, start, drawn, drawnDone, held; bool cancelled; PadState pad; } job;
 
+static std::string failed(const char* what, Result rc) {
+    char text[96];
+    snprintf(text, sizeof text, "%s (0x%x).", what, rc);
+    return text;
+}
+
 // The progress line and white bar at the bottom of the screen.
 static void drawProgress(u64 done, u64 total, double seconds, double current) {
     at(41, 3); printf("%s", progressText(done, total, seconds, current).c_str());
@@ -16,7 +22,7 @@ static void drawProgress(u64 done, u64 total, double seconds, double current) {
 // Green for what worked, red for what did not.
 static void printResult(const std::string& line, int width) {
     bool ok = line.size() >= 10 && line.compare(line.size() - 10, 10, "Installed.") == 0;
-    printf("%s%.*s%s", ok ? "\x1b[32;1m" : "\x1b[31;1m", width, line.c_str(), NORMAL);
+    printf("%s%.*s%s", ok ? "\x1b[32;1m" : "\x1b[31;1m", width, glyphs(tr(line)).c_str(), NORMAL);
 }
 
 static void jobStart(const std::string& title, u64 total) {
@@ -52,7 +58,7 @@ static bool jobTick(size_t bytes) {
         job.drawn = armGetSystemTick();
         job.drawnDone = job.done;
         frame(job.title + " (hold B to cancel)");
-        at(7, 4); printf("Do not close the app or remove the SD card.");
+        at(7, 4); say("Do not close the app or remove the SD card.");
         drawProgress(job.done, job.total, secondsSince(job.start), current);
         consoleUpdate(NULL);
     }
@@ -71,7 +77,7 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions) {
         if (k & HidNpadButton_A) return sel;
         for (int i = 0; i < count; i++) {
             at(14 + i, 20);
-            printf("%s  %-38.38s", i == sel ? SELECT : POPUP, actions[i].c_str()); fputs(NORMAL, stdout);
+            printf("%s  %-38.38s", i == sel ? SELECT : POPUP, glyphs(tr(actions[i])).c_str()); fputs(NORMAL, stdout);
         }
         consoleUpdate(NULL);
     }
@@ -84,7 +90,7 @@ static void showNotice(PadState& pad, const std::string& message, const std::str
         padUpdate(&pad);
         if (padGetButtonsDown(&pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
         const std::string lines[] = {"", message, detail, "", "A - OK", ""};
-        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", lines[i].c_str()); fputs(NORMAL, stdout); }
+        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
         consoleUpdate(NULL);
     }
 }
@@ -97,7 +103,7 @@ static bool askYes(PadState& pad, const std::string& question, const std::string
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
         if (k & HidNpadButton_X) return true;
         const std::string lines[] = {"", question, detail, "", "X - yes    B - no", ""};
-        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", lines[i].c_str()); fputs(NORMAL, stdout); }
+        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
         consoleUpdate(NULL);
     }
     return false;

@@ -64,14 +64,14 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
         frame(title);
         if (!results.empty()) {
             for (size_t i = 0; i < results.size() && i < ROWS; i++) { at(7 + i, 3); printResult(results[i], 76); }
-            at(42, 4); printf("B - back to the list");
+            at(42, 4); say("B - back to the list");
         } else {
             int rows = ROWS - 3, top = sel / rows * rows;
             for (int i = top; i < count && i < top + rows; i++)
                 row(7 + i - top, (marked.count(i) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""), "", i == sel);
-            if (!count) { at(7, 4); printf("No packages there."); }
+            if (!count) { at(7, 4); say("No packages there."); }
             pickTarget(k, 39);
-            at(42, 4); printf("X - install, ZR - mark, left / right - destination, B - back");
+            at(42, 4); say("X - install, ZR - mark, left / right - destination, B - back");
         }
         consoleUpdate(NULL);
     }
@@ -80,8 +80,8 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
 
 static void waitScreen(const std::string& title, const std::string& line) {
     frame(title);
-    at(7, 4); printf("%.74s", line.c_str());
-    at(42, 4); printf("B - cancel");
+    at(7, 4); say(line);
+    at(42, 4); say("B - cancel");
     consoleUpdate(NULL);
 }
 
@@ -199,7 +199,7 @@ static bool runNetwork(PadState& pad) {
     for (const auto& s : sources) names.push_back(s.first);
     names.push_back("Type an address...");
     frame("Network install");
-    at(7, 4); printf("Sources are read from /shelf/sources.ini and dbi.config.");
+    at(7, 4); say("Sources are read from /shelf/sources.ini and dbi.config.");
     int pick = popupMenu(pad, names);
     if (pick < 0) return true;
     std::string type = "ApacheHTTP", url;
