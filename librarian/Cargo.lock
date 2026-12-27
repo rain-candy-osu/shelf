@@ -1504,6 +1504,7 @@ dependencies = [
  "rfd",
  "rusb",
  "serde_json",
+ "winit",
 ]
 
 [[package]]

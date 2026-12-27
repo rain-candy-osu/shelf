@@ -50,10 +50,18 @@ fn main() -> eframe::Result {
         run_cli(&shared, &kinds, &paths);
         return Ok(());
     }
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)] // only Linux changes it
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 600.0]).with_app_id("librarian"),
         ..Default::default()
     };
+    // winit cannot receive dropped files on Wayland, so go through X11 wherever there is one.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            winit::platform::x11::EventLoopBuilderExtX11::with_x11(builder);
+        }));
+    }
     eframe::run_native("Librarian", options, Box::new(move |_| Ok(Box::new(App::new(shared, kinds, paths)))))
 }
 
