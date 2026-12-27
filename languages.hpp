@@ -76,7 +76,7 @@ static const Text TEXTS[] = {
         "Server HTTP", "HTTP-Server", "Serveur HTTP",
         "Servidor HTTP", "Servidor HTTP", "HTTP-сервер"}},
     {12, {"Hidden",
-        "Nascosto", "Verborgen", "Masqué",
+        "Nascosto", "Ausgeblendet", "Masqué",
         "Oculto", "Oculto", "Скрыто"}},
     {12, {"Shown",
         "Visibile", "Sichtbar", "Affiché",
