@@ -22,7 +22,8 @@ struct Entry { std::string name; bool dir; long long size; };
 
 static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;200m\x1b[37;1m";  // set by applyColor
 #define NORMAL normalColor
-#define SELECT "\x1b[40;37;1m"
+// Black, or deep blue where the background is black already.
+#define SELECT (settings[LOOK_COLOR].value == 2 ? "\x1b[48;2;0;0;160m\x1b[37;1m" : "\x1b[40;37;1m")
 #define POPUP  "\x1b[46;37;1m"
 
 // nullptr is a blank line between groups.
