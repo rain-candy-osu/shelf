@@ -140,7 +140,7 @@ static bool runTickets(PadState& pad) {
     bool quit = false;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) { quit = true; break; }
         if (k & HidNpadButton_B) break;
         int count = tickets.size();
@@ -247,7 +247,7 @@ static bool runActivity(PadState& pad) {
     int sel = 0, count = lines.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
         if (count && (k & HidNpadButton_AnyDown)) sel = (sel + 1) % count;

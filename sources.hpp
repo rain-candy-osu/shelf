@@ -18,7 +18,7 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
     std::vector<std::vector<Item>> back;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return false;
         int count = items.size();
         if (k & HidNpadButton_B) {

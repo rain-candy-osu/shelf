@@ -165,7 +165,7 @@ static bool runApps(PadState& pad) {
             resort = false;
         }
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) { quit = true; break; }
         int count = titles.size();
         int step = (k & HidNpadButton_AnyDown) ? 1 : (k & HidNpadButton_AnyUp) ? -1 : 0;

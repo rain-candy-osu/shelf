@@ -82,7 +82,7 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions, con
     int sel = 0, count = actions.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
         if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;

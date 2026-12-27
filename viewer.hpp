@@ -56,7 +56,7 @@ static void viewText(PadState& pad, const std::string& path, std::string& status
     std::string note;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (leaving) {
             if (k & HidNpadButton_X) {
                 if (saveText(path, joinLines(lines))) return;
@@ -112,7 +112,7 @@ static void viewHex(PadState& pad, const std::string& path, std::string& status)
     std::string note;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) return;
         if (k & HidNpadButton_AnyDown) sel++;
         if (k & HidNpadButton_AnyUp) sel--;

@@ -266,7 +266,7 @@ static bool runTools(PadState& pad) {
     Lines results;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % TOOLS;

@@ -13,7 +13,7 @@ static bool runConfig(PadState& pad) {
     std::string status;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) { quit = true; break; }
         if (k & HidNpadButton_B) break;
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % LANGUAGE;

@@ -423,7 +423,7 @@ static Asked askInstall(PadState& pad, u64 transfer, u64 size, const std::vector
     int sel = START;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return Asked::Quit;
         if (k & HidNpadButton_B) return Asked::Back;
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % (START + 1);
@@ -507,7 +507,7 @@ static bool showResults(PadState& pad, const Results& results) {
     int top = 0, count = results.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
         if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - 16));

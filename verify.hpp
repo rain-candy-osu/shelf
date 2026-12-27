@@ -80,7 +80,7 @@ static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::strin
     int top = 0, count = report.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
         if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - ROWS));

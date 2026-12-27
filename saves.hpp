@@ -129,7 +129,7 @@ static std::string pickBackup(PadState& pad, const Save& s) {
     bool confirm = false;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (confirm) {
             if (k & HidNpadButton_X) return list[sel];
             if (k & HidNpadButton_B) confirm = false;
@@ -250,7 +250,7 @@ static bool runSaves(PadState& pad) {
     bool quit = false;
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) { quit = true; break; }
         if (k & HidNpadButton_B) break;
         int count = saves.size();

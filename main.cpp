@@ -140,6 +140,16 @@ static bool splitFat(const std::string& path) {
     return R_SUCCEEDED(fsdevSetConcatenationFileAttribute(dir.c_str())) && !rename(dir.c_str(), path.c_str());
 }
 
+// New presses, and up and down again and again while they are held. Timed, as some screens draw slower than others.
+static u64 buttonsDown(const PadState& pad) {
+    static u64 last = 0, next = 0;
+    u64 held = padGetButtons(&pad) & (HidNpadButton_AnyUp | HidNpadButton_AnyDown);
+    u64 now = armTicksToNs(armGetSystemTick()) / 1'000'000, again = 0;
+    if (held != last) last = held, next = now + 350;
+    else if (held && now >= next) again = held, next = std::max(next + 60, now);
+    return padGetButtonsDown(&pad) | again;
+}
+
 #include "job.hpp"
 #include "apps.hpp"
 #include "saves.hpp"
@@ -207,7 +217,7 @@ int main(int argc, char** argv) {
 
     while (!updated && appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
+        u64 k = buttonsDown(pad);
         if (k & HidNpadButton_Plus) break;
         if (!browsing && konami(k)) { runEgg(pad); continue; }
 
