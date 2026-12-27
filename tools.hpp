@@ -237,11 +237,13 @@ static std::string zeroFill(PadState& pad) {
         }
         fclose(f);
     }
+    s64 left = 0;  // a write that failed with room to spare is a card problem, not a full card
+    full = full && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &left)) && left < 2 * (s64)sizeof zeros;
     bool cleaned = removeContents(dir) && !rmdir(dir.c_str());
     appletSetMediaPlaybackState(false);
     appletUnlockExit();
     if (!cleaned) return "Could not delete the zeros. Delete /shelf/zeros yourself.";
-    return job.cancelled ? "Cancelled." : full ? "Done, the free space is all zeros." : "Stopped early: the SD card refused a file.";
+    return job.cancelled ? "Cancelled." : full ? "Done, all but the last few MB are zeros." : "Stopped early: writing to the SD card failed.";
 }
 
 // Returns false when the user asked to quit the app.
