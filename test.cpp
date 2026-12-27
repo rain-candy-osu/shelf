@@ -11,6 +11,7 @@
 #include "nspstream.hpp"
 #include <openssl/sha.h>
 #include "nca.hpp"
+#include "snake.hpp"
 #include "records.hpp"
 #include "ncz.hpp"
 #include "tickets.hpp"
@@ -374,6 +375,29 @@ int main(int argc, char** argv) {
     for (char c : json) scanner.feed(&c, 1);  // cut anywhere
     assert(titles.size() == 1 && titles[0x0100000000002000ull] == "A \"b\" \u00e9\U0001F600");
     assert(jsonText("cut \\u00") == "cut " && jsonText("cut \\") == "cut ");
+
+    // The easter egg: the code, turning, eating, growing and every way to lose.
+    Konami code;
+    auto typed = [&](std::vector<int> keys) { int done = 0; for (int key : keys) done += code.press(key); return done; };
+    assert(typed({UP, UP, DOWN, DOWN, LEFT, RIGHT, LEFT, RIGHT, 'B', 'A'}) == 1);
+    assert(typed({UP, UP, UP, DOWN, DOWN, LEFT, RIGHT, LEFT, RIGHT, 'B', 'A'}) == 1);
+    assert(typed({UP, UP, DOWN, LEFT, DOWN, LEFT, RIGHT, LEFT, RIGHT, 'B', 'A'}) == 0);
+    Snake snake;
+    snake.turn(LEFT);  // cannot turn back into itself
+    for (int i = 0; i < 7; i++) assert(snake.step(0));
+    assert(snake.body.front().x == 19 && snake.body.size() == 6 && !snake.step(0));
+    snake = Snake();
+    snake.apple = {13, 8};
+    assert(snake.step(3) && snake.eaten == 1 && snake.body.size() == 7 && snake.tail == snake.body.back());
+    assert(std::find(snake.body.begin(), snake.body.end(), snake.apple) == snake.body.end());
+    snake.turn(UP), snake.turn(LEFT);
+    assert(snake.step(0) && snake.step(0));
+    snake.turn(DOWN);
+    assert(!snake.step(0));  // bit itself
+    snake = Snake();
+    snake.body = {{1, 0}, {1, 1}, {0, 1}, {0, 0}};
+    snake.going = UP, snake.turns = {LEFT};
+    assert(snake.step(0));  // may follow its own end
 
     // Every translation fits its place on the screen, can be drawn, and keeps the names and numbers.
     int languages = settings[LANGUAGE].choices.size(), wrong = 0;

@@ -166,8 +166,7 @@ static bool shown(int i) {
 #include "fileops.hpp"
 #include "configui.hpp"
 
-int main() {
-    splitBig = splitFat;
+static void openConsole() {
     consoleInit(NULL);
     static u16 letters[256][16];
     ConsoleFont font = consoleGetDefault()->font;
@@ -175,6 +174,12 @@ int main() {
     addGlyphs(letters);
     font.gfx = letters;
     consoleSetFont(NULL, &font);
+}
+#include "egg.hpp"
+
+int main() {
+    splitBig = splitFat;
+    openConsole();
     nsInitialize();
     psmInitialize();
     if (R_SUCCEEDED(splInitialize())) {
@@ -200,6 +205,7 @@ int main() {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & HidNpadButton_Plus) break;
+        if (!browsing && konami(k)) { runEgg(pad); continue; }
 
         while (!browsing && !shown(sel)) sel = (sel + 1) % MENU_SIZE;
         int count = browsing ? (int)items.size() : MENU_SIZE;
