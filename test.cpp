@@ -360,6 +360,7 @@ int main(int argc, char** argv) {
     static uint16_t font[256][16];
     addGlyphs(font);
     assert(font[(unsigned char)glyphs("\u0413")[0]][0] == 0x0FFF && font['A'][0] == 0);
+    assert(glyphs("\u2502\u2500\u250c\u2510\u2514\u2518\u251c\u2524\u00b0\ue000") == "\xb3\xc4\xda\xbf\xc0\xd9\xc3\xb4\xf8\xf9");  // what frame() prints
 
     NspStream bad;
     assert(!bad.feed((const uint8_t*)"this is not a package", 21));

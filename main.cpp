@@ -20,10 +20,11 @@ constexpr int ROWS = 33;
 
 struct Entry { std::string name; bool dir; long long size; };
 
-static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;200m\x1b[37;1m";  // set by applyColor
+static char normalColor[40] = "\x1b[0m\x1b[48;2;0;0;128m\x1b[37;1m";  // set by applyColor
 #define NORMAL normalColor
 // Black, or deep blue where the background is black already.
 #define SELECT (settings[LOOK_COLOR].value == 2 ? "\x1b[48;2;0;0;160m\x1b[37;1m" : "\x1b[40;37;1m")
+#define DIM    "\x1b[38;2;192;192;192m"  // entries that are not selected
 #define POPUP  "\x1b[46;37;1m"
 
 // nullptr is a blank line between groups.
@@ -52,6 +53,23 @@ static TsSession temperature;
 static bool hasTemperature = false;
 static bool emummc = false;
 
+// Asks every two seconds. The session is not kept: deleting a network needs one with more rights.
+static bool wifiConnected() {
+    static u64 asked = 0;
+    static bool connected = false;
+    if (asked && armTicksToNs(armGetSystemTick() - asked) < 2'000'000'000ULL) return connected;
+    asked = armGetSystemTick();
+    connected = false;
+    if (R_FAILED(nifmInitialize(NifmServiceType_User))) return false;
+    NifmInternetConnectionType type;
+    NifmInternetConnectionStatus status;
+    u32 strength = 0;
+    connected = R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &status))
+             && type == NifmInternetConnectionType_WiFi && status == NifmInternetConnectionStatus_Connected;
+    nifmExit();
+    return connected;
+}
+
 static void frame(const std::string& name) {
     std::string title = glyphs(tr(name));
     fputs(NORMAL, stdout); printf("\x1b[2J");
@@ -59,7 +77,7 @@ static void frame(const std::string& name) {
     std::string line(78, '\xc4');
     for (int r = 2; r < 45; r++) { at(r, 1); printf("\xb3"); at(r, 80); printf("\xb3"); }
     at(1, 1); printf("\xda%s\xbf", line.c_str());
-    at(5, 2); printf("%s", line.c_str());
+    at(5, 1); printf("\xc3%s\xb4", line.c_str());
     at(45, 1); printf("\xc0%s\xd9", line.c_str());
 
     u32 v = hosversionGet(), battery = 0;
@@ -78,8 +96,8 @@ static void frame(const std::string& name) {
         std::string bar(6, ' ');
         if (charger != PsmChargerType_Unconnected) bar[2] = '+';
         int filled = std::min<int>(6, (battery * 6 + 50) / 100);
-        at(45, 66); printf("[\x1b[48;2;0;220;0m%s%s%s]", bar.substr(0, filled).c_str(), NORMAL, bar.substr(filled).c_str());
-        at(45, 75); printf("%u%%", battery);
+        const char* color = battery <= 15 ? "\x1b[48;2;220;0;0m" : battery <= 50 ? "\x1b[48;2;255;255;0m\x1b[30m" : "\x1b[48;2;0;220;0m";
+        at(45, 64); printf(" %c|[%s%s%s%s} %u%%", wifiConnected() ? '\xf9' : ' ', color, bar.substr(0, filled).c_str(), NORMAL, bar.substr(filled).c_str(), battery);
     }
 }
 
@@ -87,7 +105,7 @@ static void row(int r, const std::string& left, const std::string& right, bool s
     std::string end = glyphs(right);
     int width = 76 - std::max<int>(12, end.size());
     at(r, 3);
-    printf("%s%-*.*s%12s", selected ? SELECT : NORMAL, width, width, glyphs(left).c_str(), end.c_str()); fputs(NORMAL, stdout);
+    printf("%s%-*.*s%12s", selected ? SELECT : DIM, width, width, glyphs(left).c_str(), end.c_str()); fputs(NORMAL, stdout);
 }
 
 static std::vector<Entry> list(const std::string& path, std::string& status) {

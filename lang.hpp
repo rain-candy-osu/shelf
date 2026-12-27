@@ -53,12 +53,13 @@ inline std::string tr(const std::string& s) {
 }
 
 // The console prints one byte per character. Bytes from 0x80 are code page 437, with the letters it lacks
-// put over symbols Shelf does not use. The box lines and the degree sign keep their places.
+// put over symbols Shelf does not use. The box lines and the degree sign keep their places,
+// and \ue000 is the Wi-Fi icon.
 static const char16_t HIGH[] =
     u"ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜБГДЖЗ"
-    u"áíóúñÑªº¿ИЙЛП¡«»УФЦ│ЧШЩЪЫЬЭЮЯбв┐"
-    u"└гдж─зийклмнптфцчшщъыьэюя┘┌ÀÈÌÒÙ"
-    u"ÁßÍÓÚÊÃÕãõΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";
+    u"áíóúñÑªº¿ИЙЛП¡«»УФЦ│┤ШЩЪЫЬЭЮЯбв┐"
+    u"└гд├─зийклмнптфцчшщъыьэюя┘┌ÀÈÌÒÙ"
+    u"ÁßÍÓÚÊÃÕãõЧж∞φε∩≡±≥≤⌠⌡÷≈°\ue000·√ⁿ²■ ";
 // These look the same in both alphabets.
 static const char16_t CYRILLIC[] = u"АВЕКМНОРСТХаеорсух";
 static const char LATIN[] = "ABEKMHOPCTXaeopcyx";
@@ -155,8 +156,24 @@ static const Glyph EXTRA[] = {
     {u'õ', {0x3B, 0x00, 0x1E, 0x33, 0x33, 0x33, 0x1E, 0x00}},
 };
 
+static const uint16_t WIFI[16] = {
+    0, 0, 0,
+    0b0000011111100000,
+    0b0001110000111000,
+    0b0011000000001100,
+    0b0110001111000110,
+    0b0000111001110000,
+    0b0001100000011000,
+    0b0000001111000000,
+    0b0000011001100000,
+    0b0000000000000000,
+    0b0000000110000000,
+    0b0000000110000000,
+    0, 0};
+
 // Draws the extra letters into a copy of the console's font: 16 rows of 16 bits, each dot doubled both ways.
 inline void addGlyphs(uint16_t font[256][16]) {
+    for (int y = 0; y < 16; y++) font[0xF9][y] = WIFI[y];
     for (const Glyph& g : EXTRA)
         for (int h = 0; h < 128; h++) {
             if (HIGH[h] != g.c) continue;

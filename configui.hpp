@@ -2,7 +2,7 @@
 // Settings screen. Included by main.cpp after fileops.hpp (for askName).
 
 static void applyColor() {
-    const char* codes[] = {"45", "48;2;0;0;200", "40", "42", "41"};  // ANSI backgrounds, in the order of the choices
+    const char* codes[] = {"45", "48;2;0;0;128", "40", "42", "41"};  // ANSI backgrounds, in the order of the choices
     snprintf(normalColor, sizeof normalColor, "\x1b[0m\x1b[%sm\x1b[37;1m", codes[settings[LOOK_COLOR].value]);
 }
 
