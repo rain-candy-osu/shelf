@@ -79,7 +79,7 @@ static const Text TEXTS[] = {
         "Nascosto", "Ausgeblendet", "Masqué",
         "Oculto", "Oculto", "Скрыто"}},
     {12, {"Shown",
-        "Visibile", "Sichtbar", "Affiché",
+        "Visibile", "Eingeblendet", "Affiché",
         "Visible", "Visível", "Показано"}},
     {12, {"Off",
         "No", "Aus", "Non",
