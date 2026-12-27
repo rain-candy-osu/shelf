@@ -21,25 +21,13 @@ static void nczCrypt(const NczSection& s, u64 offset, u8* data, size_t len) {
 // Where installs go. Set before calling installFile().
 static NcmStorageId installTarget = NcmStorageId_SdCard;
 
-static void defaultTarget() {
-    installTarget = settings[INSTALL_TO].value == 1 ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
+// to is one of the choices of the "Default destination" setting.
+static void setTarget(int to) {
+    installTarget = to == 1 ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
     s64 sd = 0, nand = 0;
-    if (settings[INSTALL_TO].value == 2 && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd))
+    if (to == 2 && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd))
         && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &nand)) && nand > sd)
         installTarget = NcmStorageId_BuiltInUser;
-}
-
-// Left or right switches the destination. Prints both free spaces.
-static void pickTarget(u64 k, int line) {
-    if (k & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight))
-        installTarget = installTarget == NcmStorageId_SdCard ? NcmStorageId_BuiltInUser : NcmStorageId_SdCard;
-    const NcmStorageId ids[] = {NcmStorageId_SdCard, NcmStorageId_BuiltInUser};
-    const char* names[] = {"SD card", "System memory"};
-    for (int i = 0; i < 2; i++) {
-        s64 free = 0;
-        nsGetFreeSpaceSize(ids[i], &free);
-        row(line + i, tr(std::string("Install to ") + names[i]), formatSize(free) + " " + tr("free"), installTarget == ids[i]);
-    }
 }
 
 static std::string hexId(const NcmContentId& id) {
@@ -410,65 +398,132 @@ static std::string installPicked(const std::string& path) {
 }
 
 
-
-// Installs several packages and then lists how each one went.
-static bool runInstallMany(PadState& pad, const std::vector<std::string>& paths) {
-    std::vector<std::pair<std::string, std::string>> results;
-    bool done = false;
-    int top = 0;
-    defaultTarget();
-    while (appletMainLoop()) {
-        padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad);
-        if (k & HidNpadButton_Plus) return false;
-        if (k & HidNpadButton_B) break;
-        if (!done && (k & HidNpadButton_X)) {
-            appletLockExit();
-            appletSetMediaPlaybackState(true);
-            results = runQueue(paths, installPicked);
-            appletSetMediaPlaybackState(false);
-            appletUnlockExit();
-            done = true;
-        }
-        int count = done ? results.size() : paths.size();
-        if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - 16));
-        if (k & HidNpadButton_AnyUp) top = std::max(0, top - 1);
-        frame("Install " + std::to_string(paths.size()) + " packages");
-        for (int i = top; i < count && i < top + 16; i++) {
-            const std::string& path = done ? results[i].first : paths[i];
-            at(7 + (i - top) * 2, 4); printf("%.74s", glyphs(path.substr(path.rfind('/') + 1)).c_str());
-            if (done) { at(8 + (i - top) * 2, 6); printResult(results[i].second, 72); }
-        }
-        if (!done) pickTarget(k, 39);
-        at(42, 4); say(done ? "B - back, up / down - scroll" : "X - install all, left / right - destination, B - cancel");
-        consoleUpdate(NULL);
+// Adds what has to be read and what it takes up once installed.
+static void addSizes(FILE* f, u64& transfer, u64& size) {
+    std::vector<PfsFile> files;
+    if (!f || !readPackage(f, files)) return;
+    for (const auto& file : files) {
+        transfer += file.size;
+        if (hasExt(file.name, ".nca")) size += file.size;
+        if (hasExt(file.name, ".ncz")) size += std::max(nczSize(f, file.offset), file.size);
     }
-    return true;
 }
 
-// Returns false when the user asked to quit the app.
-static bool runInstall(PadState& pad, const std::string& path) {
-    std::string status;
-    bool done = false;
-    defaultTarget();
+enum class Asked { Start, Back, Quit };
+struct InstallOptions { int to, dark = 0, leave = 0; };
+
+// DBI's screen before an install.
+static Asked askInstall(PadState& pad, u64 transfer, u64 size, const std::vector<std::string>& names, InstallOptions& options) {
+    struct Option { const char* label; std::vector<std::pair<const char*, int>> choices; int* value; };
+    const Option list[] = {
+        {"Install location", {{"NAND", 1}, {"SD", 0}, {"AUTO", 2}}, &options.to},  // numbered as in the settings
+        {"Turn off screen", {{"No", 0}, {"Yes", 1}}, &options.dark},
+        {"Exit Shelf after", {{"No", 0}, {"Yes", 1}}, &options.leave}};
+    constexpr int START = 3, SHOWN = 20;
+    int sel = START;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 k = padGetButtonsDown(&pad);
+        if (k & HidNpadButton_Plus) return Asked::Quit;
+        if (k & HidNpadButton_B) return Asked::Back;
+        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % (START + 1);
+        if (k & HidNpadButton_AnyUp) sel = (sel + START) % (START + 1);
+        if ((k & HidNpadButton_A) && sel == START) return Asked::Start;
+        int step = (k & (HidNpadButton_A | HidNpadButton_AnyRight)) ? 1 : (k & HidNpadButton_AnyLeft) ? -1 : 0;
+        if (step && sel < START) {
+            const Option& o = list[sel];
+            int n = o.choices.size(), at = 0;
+            while (o.choices[at].second != *o.value) at++;
+            *o.value = o.choices[(at + step + n) % n].second;
+        }
+
+        frame("Install options");
+        auto label = [](const char* text) { return column(tr(text), 23) + ": "; };
+        row(7, label("Total transfer size") + formatSize(transfer), "", false);
+        row(8, label("Total install size") + formatSize(size), "", false);
+        for (int i = 0; i < START; i++) {
+            row(10 + i, label(list[i].label), "", i == sel);
+            for (size_t c = 0; c < list[i].choices.size(); c++) {
+                std::string text = tr(list[i].choices[c].first);
+                bool chosen = list[i].choices[c].second == *list[i].value;
+                text = glyphs(column(std::string((8 - std::min<int>(8, glyphs(text).size())) / 2, ' ') + text, 8));
+                at(10 + i, 28 + 13 * c);
+                printf("%s%s%s%s", !chosen && i == sel ? SELECT : NORMAL, DIM, chosen ? "\x1b[7m" : "", text.c_str());
+                fputs(NORMAL, stdout);
+            }
+        }
+        row(14, tr("Start install"), "", sel == START);
+        for (int i = 0; i < (int)names.size() && i < SHOWN; i++) { at(17 + i, 3); printf(DIM "%.76s", glyphs(names[i]).c_str()); }
+        if (names.size() > SHOWN) { at(17 + SHOWN, 3); printf("+%d", (int)names.size() - SHOWN); }
+        fputs(NORMAL, stdout);
+        at(42, 4); say("A - start, left / right - change, B - back");
+        consoleUpdate(NULL);
+    }
+    return Asked::Quit;
+}
+
+using Results = std::vector<std::pair<std::string, std::string>>;
+
+// Asks how to install, then installs. open and run get an index into names; results has the names back.
+// Quit when the user asked to leave Shelf, which after a failure they are kept from, to see what went wrong.
+static Asked installAll(PadState& pad, const std::vector<std::string>& names, const std::function<FILE*(size_t)>& open,
+                        const std::function<std::string(size_t)>& run, Results& results) {
+    u64 transfer = 0, size = 0;
+    std::vector<std::string> queue;
+    for (size_t i = 0; i < names.size(); i++) {
+        padUpdate(&pad);
+        if (!appletMainLoop()) return Asked::Quit;
+        if (padGetButtonsDown(&pad) & HidNpadButton_B) return Asked::Back;
+        frame("Install options");
+        at(7, 4); say("Reading the packages...");
+        at(42, 4); say("B - cancel");
+        consoleUpdate(NULL);
+        FILE* f = open(i);
+        addSizes(f, transfer, size);
+        if (f) fclose(f);
+        queue.push_back(std::to_string(i));
+    }
+    InstallOptions options = {settings[INSTALL_TO].value};
+    Asked asked = askInstall(pad, transfer, size, names, options);
+    if (asked != Asked::Start) return asked;
+    setTarget(options.to);
+    if (options.dark) screenOff();
+    appletLockExit();
+    appletSetMediaPlaybackState(true);
+    results = runQueue(queue, [&](const std::string& i) { return run(std::stoi(i)); });
+    appletSetMediaPlaybackState(false);
+    appletUnlockExit();
+    screenOn();
+    bool good = true;
+    for (auto& r : results) {
+        r.first = names[std::stoi(r.first)];
+        good = good && r.second == "Installed.";
+    }
+    return options.leave && good ? Asked::Quit : Asked::Start;
+}
+
+// Installs packages from the SD card and then lists how each one went. Returns false when the user asked to quit the app.
+static bool runInstall(PadState& pad, const std::vector<std::string>& paths) {
+    std::vector<std::string> names;
+    for (const auto& p : paths) names.push_back(p.substr(p.rfind('/') + 1));
+    Results results;
+    Asked asked = installAll(pad, names, [&](size_t i) { return fopen(paths[i].c_str(), "rb"); },
+                             [&](size_t i) { return installPicked(paths[i]); }, results);
+    if (asked != Asked::Start) return asked == Asked::Back;
+    int top = 0, count = results.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & HidNpadButton_Plus) return false;
         if (k & HidNpadButton_B) break;
-        if (!done && (k & HidNpadButton_X)) {
-            appletLockExit();
-            appletSetMediaPlaybackState(true);
-            status = installPicked(path);
-            appletSetMediaPlaybackState(false);
-            appletUnlockExit();
-            done = true;
-        }
+        if (k & HidNpadButton_AnyDown) top = std::max(0, std::min(top + 1, count - 16));
+        if (k & HidNpadButton_AnyUp) top = std::max(0, top - 1);
         frame("Install");
-        at(7, 4); printf("%.74s", glyphs(path).c_str());
-        if (done) { at(9, 4); printResult(status, 74); }
-        else pickTarget(k, 9);
-        at(42, 4); say(done ? "B - back, (+) - exit" : "X - install, left / right - destination, B - cancel");
+        for (int i = top; i < count && i < top + 16; i++) {
+            at(7 + (i - top) * 2, 4); printf("%.74s", glyphs(results[i].first).c_str());
+            at(8 + (i - top) * 2, 6); printResult(results[i].second, 72);
+        }
+        at(42, 4); say("B - back, up / down - scroll");
         consoleUpdate(NULL);
     }
     return true;

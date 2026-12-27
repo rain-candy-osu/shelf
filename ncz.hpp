@@ -11,6 +11,19 @@ struct NczSection { uint64_t offset, size, type, pad; uint8_t key[16], counter[1
 // Re-encrypts len bytes found at this offset of the NCA.
 typedef void (*NczCrypt)(const NczSection&, uint64_t offset, uint8_t* data, size_t len);
 
+// How large an NCZ gets once unpacked: where its last section ends. 0 when the header is bad.
+inline uint64_t nczSize(FILE* f, uint64_t offset) {
+    char magic[8];
+    uint64_t count, end = 0;
+    if (fseeko(f, offset + 0x4000, SEEK_SET) || fread(magic, 1, 8, f) != 8 || memcmp(magic, "NCZSECTN", 8)
+        || fread(&count, 8, 1, f) != 1 || count > 64) return 0;
+    for (NczSection s; count; count--) {
+        if (fread(&s, sizeof s, 1, f) != 1) return 0;
+        if (s.offset + s.size > end) end = s.offset + s.size;
+    }
+    return end;
+}
+
 class Ncz {
     static const size_t HEADER = 0x4000;  // stored as is
     FILE* f = nullptr;

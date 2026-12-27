@@ -72,7 +72,6 @@ static bool runCard(PadState& pad) {
     }
     int sel = 0;
     std::string status;
-    defaultTarget();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
@@ -82,11 +81,11 @@ static bool runCard(PadState& pad) {
         if (k & HidNpadButton_A) {
             auto read = [&card](uint64_t at, void* out, size_t n) { return card.read(at, out, n); };
             if (sel == 0) {
-                appletLockExit();
-                appletSetMediaPlaybackState(true);
-                status = installStream(openRange(card.size, read));
-                appletSetMediaPlaybackState(false);
-                appletUnlockExit();
+                Results results;
+                auto open = [&](size_t) { return openRange(card.size, read); };
+                Asked asked = installAll(pad, {cardName(card.files)}, open, [&](size_t i) { return installStream(open(i)); }, results);
+                if (asked == Asked::Quit) return false;
+                if (asked == Asked::Start) status = results[0].second;
             } else {
                 status = saveStream(dumpsFolder() + cardName(card.files) + ".nsp", card.size, read);
                 if (status.empty()) status = "Dumped to " + dumpsFolder().substr(5);
@@ -95,9 +94,8 @@ static bool runCard(PadState& pad) {
         frame("Game card");
         row(7, tr("Install"), formatSize(card.size), sel == 0);
         row(8, tr("Dump to SD as NSP"), "", sel == 1);
-        pickTarget(k, 10);
         at(40, 4); say(status);
-        at(42, 4); say("A - start, left / right - destination, B - back");
+        at(42, 4); say("A - start, B - back");
         consoleUpdate(NULL);
     }
     return true;

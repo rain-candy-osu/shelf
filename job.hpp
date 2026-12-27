@@ -36,11 +36,23 @@ static void jobStart(const std::string& title, u64 total) {
 
 static double secondsSince(u64 tick) { return armTicksToNs(armGetSystemTick() - tick) / 1e9; }
 
+// The screen stays off until a button is pressed or screenOn() is called.
+static bool dark = false;
+static void screenOff() {
+    dark = R_SUCCEEDED(lblInitialize());
+    if (dark) lblSwitchBacklightOff(0);
+}
+static void screenOn() {
+    if (dark) { lblSwitchBacklightOn(0); lblExit(); }
+    dark = false;
+}
+
 // Call after each chunk of work. False means stop and clean up.
 static bool jobTick(size_t bytes) {
     job.done += bytes;
     if (job.cancelled) return false;
     padUpdate(&job.pad);
+    if (padGetButtonsDown(&job.pad)) screenOn();
     bool open = appletMainLoop();
     if (!(padGetButtons(&job.pad) & HidNpadButton_B)) job.held = 0;
     else if (!job.held) job.held = armGetSystemTick();

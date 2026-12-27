@@ -16,7 +16,6 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
     std::set<int> marked;
     std::vector<std::string> results;
     std::vector<std::vector<Item>> back;
-    defaultTarget();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
@@ -41,22 +40,21 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
             continue;
         }
         if (count && (k & HidNpadButton_X)) {
-            std::vector<std::string> queue;
-            std::set<int> picked = marked.empty() ? std::set<int>{sel} : marked;
-            for (int i : picked)
-                if (!items[i].dir) queue.push_back(std::to_string(i));
-            appletLockExit();
-            appletSetMediaPlaybackState(true);
-            auto done = runQueue(queue, [&](const std::string& i) {
-                const Item& item = items[std::stoi(i)];
-                std::string status = installStream(open(item));
-                if (installed) installed(item, status);
+            std::vector<Item> chosen;
+            std::vector<std::string> names;
+            for (int i : marked.empty() ? std::set<int>{sel} : marked)
+                if (!items[i].dir) chosen.push_back(items[i]), names.push_back(items[i].name);
+            if (chosen.empty()) continue;
+            Results done;
+            Asked asked = installAll(pad, names, [&](size_t i) { return open(chosen[i]); }, [&](size_t i) {
+                std::string status = installStream(open(chosen[i]));
+                if (installed) installed(chosen[i], status);
                 return status;
-            });
-            appletSetMediaPlaybackState(false);
-            appletUnlockExit();
+            }, done);
+            if (asked == Asked::Quit) return false;
+            if (asked == Asked::Back) continue;
             results.clear();
-            for (const auto& r : done) results.push_back(items[std::stoi(r.first)].name.substr(0, 40) + ": " + r.second);
+            for (const auto& r : done) results.push_back(r.first.substr(0, 40) + ": " + r.second);
             marked.clear();
             continue;
         }
@@ -66,12 +64,11 @@ static bool browsePackages(PadState& pad, const std::string& title, std::vector<
             for (size_t i = 0; i < results.size() && i < ROWS; i++) { at(7 + i, 3); printResult(results[i], 76); }
             at(42, 4); say("B - back to the list");
         } else {
-            int rows = ROWS - 3, top = sel / rows * rows;
+            int rows = ROWS, top = sel / rows * rows;
             for (int i = top; i < count && i < top + rows; i++)
                 row(7 + i - top, (marked.count(i) ? "* " : "  ") + items[i].name + (items[i].dir ? "/" : ""), "", i == sel);
             if (!count) { at(7, 4); say("No packages there."); }
-            pickTarget(k, 39);
-            at(42, 4); say("X - install, ZR - mark, left / right - destination, B - back");
+            at(42, 4); say("X - install, ZR - mark, B - back");
         }
         consoleUpdate(NULL);
     }

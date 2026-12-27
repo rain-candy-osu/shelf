@@ -174,7 +174,7 @@ static bool runUsb(PadState& pad) {
     }
     if (settings[USB_SD].value || storages.empty()) storages.insert(storages.begin(), std::make_shared<SdStorage>());
     ncmInitialize();
-    defaultTarget();
+    setTarget(settings[INSTALL_TO].value);
     arrived.clear();
     stageErrors.clear();
     if (settings[USB_INBOX].value) storages.push_back(std::make_shared<InstallStorage>());
@@ -190,8 +190,7 @@ static bool runUsb(PadState& pad) {
         const char* folder = path.rfind("sdmc:", 0) == 0 ? path.c_str() + 5 : path.c_str();
         storages.push_back(std::make_shared<FolderStorage>(folder, "custom" + std::to_string(++custom) + ":", label));
     }
-    bool dark = settings[USB_SCREEN].value && R_SUCCEEDED(lblInitialize());
-    if (dark) lblSwitchBacklightOff(0);
+    if (settings[USB_SCREEN].value) screenOff();
     appletLockExit();  // finish cleanup even if closed from the HOME menu
     bool started = haze::Initialize(usbEvent, 0x2C, 2, storages);
     appletSetMediaPlaybackState(true);  // no auto-sleep during transfers
@@ -203,7 +202,7 @@ static bool runUsb(PadState& pad) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & HidNpadButton_Plus) { quit = true; break; }
-        if (k && dark) lblSwitchBacklightOn(0);  // any button wakes the screen
+        if (k) screenOn();  // any button wakes the screen
         if (k & HidNpadButton_B) break;
 
         std::string next;
@@ -211,7 +210,7 @@ static bool runUsb(PadState& pad) {
         if (!usbInbox.empty()) { next = usbInbox.front(); usbInbox.pop_front(); }
         mutexUnlock(&usbLock);
         if (!next.empty()) {
-            defaultTarget();
+            setTarget(settings[INSTALL_TO].value);
             std::string result = installFile("sdmc:" + next);
             // Keep the file if it failed, so it can be looked at or retried.
             if (result == "Installed." && settings[USB_CLEAN].value) unlink(("sdmc:" + next).c_str());
@@ -265,7 +264,7 @@ static bool runUsb(PadState& pad) {
     storages.clear();  // removes a half-received package
     arrived.clear();
     ncmExit();
-    if (dark) { lblSwitchBacklightOn(0); lblExit(); }
+    screenOn();
     appletSetMediaPlaybackState(false);
     appletUnlockExit();
     return !quit;

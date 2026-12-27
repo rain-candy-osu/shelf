@@ -148,6 +148,9 @@ int main(int argc, char** argv) {
     };
     assert(unpack(packed) == nca);
     assert(unpack(blocks) == nca);
+    FILE* sized = fmemopen(packed.data(), packed.size(), "rb");
+    assert(nczSize(sized, 0) == 0x4100 + 1000 && nczSize(sized, 1) == 0);
+    fclose(sized);
     blocks.resize(blocks.size() - 100);  // truncated file
     assert(unpack(blocks).size() < nca.size());
 

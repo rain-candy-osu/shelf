@@ -86,7 +86,7 @@ static std::string fileActions(PadState& pad, const std::string& cwd, const std:
         return count + error;
     }
     if (chosen == "Install marked") {
-        runInstallMany(pad, packages);
+        runInstall(pad, packages);
         return "";
     }
     std::string text, name = names.empty() ? "" : names[0], status;

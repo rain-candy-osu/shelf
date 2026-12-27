@@ -253,7 +253,7 @@ int main() {
                     }
                 }
                 else if (count && !items[sel].dir && isPackageName(items[sel].name)) {
-                    if (!runInstall(pad, cwd + items[sel].name)) break;
+                    if (!runInstall(pad, {cwd + items[sel].name})) break;
                     reload = true;  // the package may have been deleted
                     continue;
                 }
