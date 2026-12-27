@@ -20,6 +20,7 @@
 #include "stream.hpp"
 #include "net.hpp"
 #include "titledb.hpp"
+#include "update.hpp"
 #include <unistd.h>
 #include "backend.hpp"
 // Talks to tools/shelfbackend.py over stdin and stdout, the way the console does over USB.
@@ -224,15 +225,30 @@ int main(int argc, char** argv) {
     copyTick = nullptr;
     assert(!system("test -z \"$(ls -A t_c/b)\" && rm -rf t_c"));  // cancel leaves nothing behind
 
-    settings[LOOK_COLOR].value = 2; ftpPassword = "se=cret1";
+    settings[LOOK_COLOR].value = 2; ftpPassword = "se=cret1"; skipVersion = "0.41";
     assert(saveConfig("t_cfg"));
-    settings[LOOK_COLOR].value = 0; ftpPassword.clear();
+    settings[LOOK_COLOR].value = 0; ftpPassword.clear(); skipVersion.clear();
     loadConfig("t_cfg");
-    assert(settings[LOOK_COLOR].value == 2 && ftpPassword == "se=cret1");
+    assert(settings[LOOK_COLOR].value == 2 && ftpPassword == "se=cret1" && skipVersion == "0.41");
     assert(!system("printf 'color=99\nsort=x\njunk\n' > t_cfg"));
     loadConfig("t_cfg");
     assert(settings[LOOK_COLOR].value == 2 && settings[LOOK_SORT].value == 0);  // bad values ignored
     remove("t_cfg");
+
+    std::string tag = std::string(RELEASES) + "/tag/v";
+    assert(releaseVersion(tag + "0.41") == "0.41" && releaseVersion(tag + "0.41-beta").empty() && releaseVersion(tag + "../x").empty());
+    assert(releaseVersion("https://example.com/tag/v9.0").empty() && releaseVersion(RELEASES).empty());
+    assert(newerVersion("0.41", "0.40") && newerVersion("0.40", "0.4") && newerVersion("1.0", "0.99") && newerVersion("0.40.1", "0.40"));
+    assert(!newerVersion("0.40", "0.40") && !newerVersion("0.31", "0.40") && !newerVersion("", "0.40"));
+    auto nro = [](size_t size, const char* magic) {
+        std::string data(0x40, 0);
+        data.replace(0x10, 4, magic, 4), data[0x18] = 0x40;
+        FILE* f = fopen("t_nro", "wb");
+        fwrite(data.data(), 1, size, f), fclose(f);
+        return wholeNro("t_nro");
+    };
+    assert(nro(0x40, "NRO0") && !nro(0x3F, "NRO0") && !nro(0x10, "NRO0") && !nro(0x40, "<htm"));
+    remove("t_nro");
 
     bool haveBase = false;
     auto results = runQueue({"update", "base"}, [&](const std::string& n) -> std::string {

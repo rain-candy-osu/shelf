@@ -36,6 +36,9 @@ Corrections are welcome. `make test` checks that each line fits on the screen.
 3. Start it from the Homebrew Menu. Opening the Homebrew Menu by holding **R** while launching a game gives
    homebrew more memory than the album does, and launching a title from Shelf needs it.
 
+When it starts, Shelf asks GitHub whether there is a newer release and offers to update itself. You can skip a
+version, and it will not ask again until the next one.
+
 ## Install from your computer with Librarian
 
 Download Librarian from the same release.

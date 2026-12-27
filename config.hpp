@@ -38,6 +38,7 @@ static Setting settings[SETTINGS] = {
     {nullptr, "language", "Language", {"English", "Italiano", "Deutsch", "Français", "Español", "Português", "Русский"}, 0},
 };
 static std::string ftpPassword;  // used when the password is "Fixed"
+static std::string skipVersion;  // the release the user does not want to hear about
 
 inline void loadConfig(const std::string& path) {
     FILE* f = fopen(path.c_str(), "r");
@@ -49,6 +50,7 @@ inline void loadConfig(const std::string& path) {
         if (!eq) continue;
         *eq++ = 0;
         if (!strcmp(line, "ftp_password")) ftpPassword = eq;
+        if (!strcmp(line, "skip_version")) skipVersion = eq;
         for (Setting& s : settings) {
             char* end;
             long v = strtol(eq, &end, 10);
@@ -63,5 +65,6 @@ inline bool saveConfig(const std::string& path) {
     if (!f) return false;
     for (const Setting& s : settings) fprintf(f, "%s=%d\n", s.key, s.value);
     fprintf(f, "ftp_password=%s\n", ftpPassword.c_str());
+    fprintf(f, "skip_version=%s\n", skipVersion.c_str());
     return fclose(f) == 0;
 }

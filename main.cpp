@@ -53,21 +53,24 @@ static TsSession temperature;
 static bool hasTemperature = false;
 static bool emummc = false;
 
-// Asks every two seconds. The session is not kept: deleting a network needs one with more rights.
-static bool wifiConnected() {
-    static u64 asked = 0;
-    static bool connected = false;
-    if (asked && armTicksToNs(armGetSystemTick() - asked) < 2'000'000'000ULL) return connected;
-    asked = armGetSystemTick();
-    connected = false;
+// The session is not kept: deleting a network needs one with more rights.
+static bool connected(NifmInternetConnectionType& type) {
     if (R_FAILED(nifmInitialize(NifmServiceType_User))) return false;
-    NifmInternetConnectionType type;
     NifmInternetConnectionStatus status;
     u32 strength = 0;
-    connected = R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &status))
-             && type == NifmInternetConnectionType_WiFi && status == NifmInternetConnectionStatus_Connected;
+    bool ok = R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &status)) && status == NifmInternetConnectionStatus_Connected;
     nifmExit();
-    return connected;
+    return ok;
+}
+
+// Asks every two seconds.
+static bool wifiConnected() {
+    static u64 asked = 0;
+    static bool wifi = false;
+    if (asked && armTicksToNs(armGetSystemTick() - asked) < 2'000'000'000ULL) return wifi;
+    asked = armGetSystemTick();
+    NifmInternetConnectionType type;
+    return wifi = connected(type) && type == NifmInternetConnectionType_WiFi;
 }
 
 static void frame(const std::string& name) {
@@ -177,7 +180,7 @@ static void openConsole() {
 }
 #include "egg.hpp"
 
-int main() {
+int main(int argc, char** argv) {
     splitBig = splitFat;
     openConsole();
     nsInitialize();
@@ -200,8 +203,9 @@ int main() {
     std::set<std::string> marked;  // names in the current folder
     loadConfig("sdmc:/shelf/config.ini");
     applyColor();
+    bool updated = offerUpdate(pad, argc > 0 ? argv[0] : "");
 
-    while (appletMainLoop()) {
+    while (!updated && appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & HidNpadButton_Plus) break;

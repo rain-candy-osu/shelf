@@ -78,7 +78,7 @@ static bool jobTick(size_t bytes) {
 }
 
 // A small list to choose from. Returns the choice, or -1 when closed.
-static int popupMenu(PadState& pad, const std::vector<std::string>& actions) {
+static int popupMenu(PadState& pad, const std::vector<std::string>& actions, const std::string& title = "") {
     int sel = 0, count = actions.size();
     while (appletMainLoop()) {
         padUpdate(&pad);
@@ -87,6 +87,7 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions) {
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
         if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
         if (k & HidNpadButton_A) return sel;
+        if (!title.empty()) for (int i = 0; i < 2; i++) { at(12 + i, 20); printf(POPUP "  %-38.38s", i ? "" : glyphs(tr(title)).c_str()); }
         for (int i = 0; i < count; i++) {
             at(14 + i, 20);
             printf("%s  %-38.38s", i == sel ? SELECT : POPUP, glyphs(tr(actions[i])).c_str()); fputs(NORMAL, stdout);
