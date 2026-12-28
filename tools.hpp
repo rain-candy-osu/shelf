@@ -182,14 +182,16 @@ static std::string updateTitleDb() {
     TitleScanner scanner;
     scanner.found = [&](u64 id, const std::string& name) { names.emplace(id, name); };  // a Switch 2 edition repeats the id later
     std::string unused;
+    jobStart("Downloading title names", 0);
+    NetTick tick(whileConnecting);
     request(c, "https://raw.githubusercontent.com/blawar/titledb/master/US.en.json", unused);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, scanTitles);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &scanner);
     curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "gzip");  // 100 MB otherwise
-    jobStart("Downloading title names", 0);
-    CURLcode rc = curl_easy_perform(c);
+    CURLcode rc = perform(c);
     curl_easy_cleanup(c);
     if (job.cancelled) return "Cancelled.";
+    if (connectionLost(rc)) return "The connection was lost.";
     if (rc) return std::string("Download failed: ") + curl_easy_strerror(rc) + ".";
     if (names.empty()) return "The list has a format Shelf does not know.";
 

@@ -6,18 +6,6 @@
 
 extern "C" TimeServiceType __nx_time_service_type;  // libnx picks the clock service with this
 
-struct Network {
-    bool ok;
-    Network() {
-        SocketInitConfig cfg = *socketGetDefaultInitConfig();
-        ok = R_SUCCEEDED(socketInitialize(&cfg));
-        if (ok) curl_global_init(CURL_GLOBAL_DEFAULT);
-    }
-    ~Network() {
-        if (ok) curl_global_cleanup(), socketExit();
-    }
-};
-
 // The list DBI uses too, unless dbi.config names another.
 static std::string versionsUrl() {
     std::string text;
@@ -116,16 +104,18 @@ static std::string downloadShelf(const std::string& version, const std::string& 
     std::string partial = path + ".partial", unused;
     FILE* f = fopen(partial.c_str(), "wb");
     if (!f) { curl_easy_cleanup(c); return "Could not write to the SD card."; }
+    jobStart("Downloading Shelf " + version, 0);
+    NetTick tick(whileConnecting);
     request(c, std::string(RELEASES) + "/download/v" + version + "/shelf.nro", unused);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);  // this file gets started, so nothing unencrypted
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, saveChunk);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
-    jobStart("Downloading Shelf " + version, 0);
-    CURLcode rc = curl_easy_perform(c);
+    CURLcode rc = perform(c);
     curl_easy_cleanup(c);
     bool written = !ferror(f);
     written = fclose(f) == 0 && written;
     std::string error = job.cancelled ? "Cancelled." : !written ? "Could not write to the SD card."
+                      : connectionLost(rc) ? "The connection was lost."
                       : rc ? std::string("Download failed: ") + curl_easy_strerror(rc) + "."
                       : !wholeNro(partial) ? "The download is not a Switch program." : "";
     if (!error.empty()) { remove(partial.c_str()); return error; }

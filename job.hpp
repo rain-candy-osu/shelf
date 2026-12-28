@@ -3,7 +3,7 @@
 #include <vector>
 // Progress screen and hold-B-to-cancel for long work on the main thread.
 
-static struct { std::string title; u64 done, total, start, drawn, drawnDone, held; bool cancelled; PadState pad; } job;
+static struct { std::string title; u64 done, total, start, drawn, drawnDone, held; bool cancelled, lost; PadState pad; } job;
 
 static std::string failed(const char* what, Result rc) {
     char text[96];
@@ -30,7 +30,7 @@ static void jobStart(const std::string& title, u64 total) {
     job.total = total;
     job.done = job.drawn = job.drawnDone = job.held = 0;
     job.start = armGetSystemTick();
-    job.cancelled = false;
+    job.cancelled = job.lost = false;
     padInitializeDefault(&job.pad);
 }
 
@@ -47,6 +47,15 @@ static void screenOn() {
     dark = false;
 }
 
+static void cancelJob(bool open) {
+    job.cancelled = true;
+    // Wait for release, so the same press does not also act on the next screen.
+    while (open && (padGetButtons(&job.pad) & HidNpadButton_B)) {
+        svcSleepThread(20'000'000);
+        padUpdate(&job.pad);
+    }
+}
+
 // Call after each chunk of work. False means stop and clean up.
 static bool jobTick(size_t bytes) {
     job.done += bytes;
@@ -57,12 +66,7 @@ static bool jobTick(size_t bytes) {
     if (!(padGetButtons(&job.pad) & HidNpadButton_B)) job.held = 0;
     else if (!job.held) job.held = armGetSystemTick();
     if (!open || (job.held && secondsSince(job.held) >= 1.0)) {
-        job.cancelled = true;
-        // Wait for release, so the same press does not also act on the next screen.
-        while (open && (padGetButtons(&job.pad) & HidNpadButton_B)) {
-            svcSleepThread(20'000'000);
-            padUpdate(&job.pad);
-        }
+        cancelJob(open);
         return false;
     }
     if (!job.drawn || secondsSince(job.drawn) >= 0.25) {
@@ -71,10 +75,26 @@ static bool jobTick(size_t bytes) {
         job.drawnDone = job.done;
         frame(job.title + " (hold B to cancel)");
         at(7, 4); say("Do not close the app or remove the SD card.");
+        if (job.lost) { at(9, 4); say("Connection lost. Trying again..."); }
         drawProgress(job.done, job.total, secondsSince(job.start), current);
         consoleUpdate(NULL);
     }
     return true;
+}
+
+// For netTick. Without a job title there is no progress screen, and pressing B is enough to cancel.
+static bool whileConnecting(bool lost) {
+    static u64 last = 0;
+    bool news = lost && !job.lost;
+    job.lost = lost;
+    if (!news && secondsSince(last) < 0.05) return !job.cancelled;
+    last = armGetSystemTick();
+    if (!job.title.empty()) return jobTick(0);
+    if (news) { at(9, 4); say("Connection lost. Trying again..."); consoleUpdate(NULL); }
+    padUpdate(&job.pad);
+    bool open = appletMainLoop();
+    if (!open || (padGetButtonsDown(&job.pad) & HidNpadButton_B)) cancelJob(open);
+    return !job.cancelled;
 }
 
 // A small list to choose from. Returns the choice, or -1 when closed.

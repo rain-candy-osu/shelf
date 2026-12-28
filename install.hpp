@@ -55,6 +55,11 @@ static bool dropBrokenContent(NcmContentStorage& cs, const NcmContentId& id) {
     return R_SUCCEEDED(fsdevSetConcatenationFileAttribute(file.c_str())) && R_SUCCEEDED(ncmContentStorageDelete(&cs, &id));
 }
 
+// What to say when a package cannot be read.
+static std::string readError(const char* other) {
+    return job.cancelled ? "Cancelled. Nothing was installed." : job.lost ? "The connection was lost." : other;
+}
+
 // Streams one NCA into a placeholder, checks its SHA-256, then registers it.
 // hash is the full expected hash, or null to compare only the half that forms the content id.
 static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmContentStorage& cs, const NcmContentId& id,
@@ -68,8 +73,8 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
     std::unique_ptr<Ncz> ncz;
     if (file.name.size() > 4 && file.name.substr(file.name.size() - 4) == ".ncz") {
         ncz = std::make_unique<Ncz>(nczCrypt);
-        if (const char* bad = ncz->open(f, file.offset, file.size)) return bad;
-    } else if (fseeko(f, file.offset, SEEK_SET)) return "Cannot read the file.";
+        if (const char* bad = ncz->open(f, file.offset, file.size)) return readError(bad);
+    } else if (fseeko(f, file.offset, SEEK_SET)) return readError("Cannot read the file.");
     NcmPlaceHolderId ph;
     if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&cs, &ph))
         || R_FAILED(ncmContentStorageCreatePlaceHolder(&cs, &id, &ph, size)))
@@ -82,7 +87,7 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
     for (u64 done = 0; error.empty() && done < size;) {
         size_t n = std::min<u64>(sizeof buf, size - done);
         n = ncz ? ncz->read(buf, n) : fread(buf, 1, n, f);
-        if (!n) error = "Cannot read or decompress a content file.";
+        if (!n) error = readError("Cannot read or decompress a content file.");
         else if (R_FAILED(ncmContentStorageWritePlaceHolder(&cs, &ph, done, buf, n))) error = "Writing failed.";
         sha256ContextUpdate(&sha, buf, n);
         done += n;
@@ -213,7 +218,7 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
             std::vector<u8>& data = tickets[file.name];
             data.resize(file.size);
             if (fseeko(f, file.offset, SEEK_SET) || fread(data.data(), 1, data.size(), f) != data.size())
-                return "Cannot read the ticket.";
+                return readError("Cannot read the ticket.");
         }
     }
     std::string badTicket = checkTickets(tickets);
@@ -373,7 +378,7 @@ static std::string installStream(FILE* f) {
     NcmContentStorage cs;
     NcmContentMetaDatabase db;
     ncmInitialize();
-    if (!f || !readPackage(f, files)) status = "This is not a readable package.";
+    if (!f || !readPackage(f, files)) status = readError("This is not a readable package.");
     else if (R_FAILED(ncmOpenContentStorage(&cs, installTarget))) status = "Cannot open the content storage.";
     else {
         if (R_FAILED(ncmOpenContentMetaDatabase(&db, installTarget))) status = "Cannot open the database.";
@@ -388,7 +393,10 @@ static std::string installStream(FILE* f) {
     return status;
 }
 
-static std::string installFile(const std::string& path) { return installStream(fopen(path.c_str(), "rb")); }
+static std::string installFile(const std::string& path) {
+    jobStart("Installing", 0);
+    return installStream(fopen(path.c_str(), "rb"));
+}
 
 // For packages picked in the file browser, which the user may have set to be deleted once installed.
 static std::string installPicked(const std::string& path) {
@@ -470,6 +478,7 @@ static Asked installAll(PadState& pad, const std::vector<std::string>& names, co
                         const std::function<std::string(size_t)>& run, Results& results) {
     u64 transfer = 0, size = 0;
     std::vector<std::string> queue;
+    jobStart("", 0);
     for (size_t i = 0; i < names.size(); i++) {
         padUpdate(&pad);
         if (!appletMainLoop()) return Asked::Quit;
@@ -481,6 +490,11 @@ static Asked installAll(PadState& pad, const std::vector<std::string>& names, co
         FILE* f = open(i);
         addSizes(f, transfer, size);
         if (f) fclose(f);
+        if (job.cancelled) return Asked::Back;
+        if (job.lost) {
+            for (const auto& name : names) results.push_back({name, "The connection was lost."});
+            return Asked::Start;
+        }
         queue.push_back(std::to_string(i));
     }
     InstallOptions options = {settings[INSTALL_TO].value};
@@ -490,7 +504,7 @@ static Asked installAll(PadState& pad, const std::vector<std::string>& names, co
     if (options.dark) screenOff();
     appletLockExit();
     appletSetMediaPlaybackState(true);
-    results = runQueue(queue, [&](const std::string& i) { return run(std::stoi(i)); });
+    results = runQueue(queue, [&](const std::string& i) { jobStart("Installing", 0); return run(std::stoi(i)); });
     appletSetMediaPlaybackState(false);
     appletUnlockExit();
     screenOn();

@@ -34,7 +34,7 @@ hbl/hbl.npdm: hbl/hbl.json
 hbl/data.o: hbl/hbl.nso hbl/hbl.npdm
 
 test:
-	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive -lcurl -lcrypto && ./test_paths && python3 test_backend.py
+	g++ -std=c++17 test.cpp -o test_paths -lzstd -larchive -lcurl -lcrypto && ./test_paths && python3 test_backend.py && python3 test_net.py
 	g++ -std=c++17 -pthread ftp_host.cpp -o ftp_host && python3 test_ftp.py && python3 test_http.py
 
 clean:

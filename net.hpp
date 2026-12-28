@@ -1,6 +1,8 @@
 #pragma once
 // Package listings and byte ranges from HTTP and FTP servers. Testable on a PC.
 #include <curl/curl.h>
+#include <unistd.h>
+#include <chrono>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -68,6 +70,40 @@ inline size_t appendData(char* data, size_t, size_t n, void* out) {
     return n;
 }
 
+// Set while someone is waiting for a download: called all the time, with true while the connection is lost.
+// Returning false stops it. With this set, a lost connection is tried again instead of being an error.
+inline bool (*netTick)(bool lost) = nullptr;
+inline int netPatience = 120;  // seconds of trying again; only the tests change it
+inline bool netLost = false, netGaveUp = false;
+inline CURLM* netMulti = nullptr;  // keeps the connection open between requests
+
+struct NetTick {
+    explicit NetTick(bool (*tick)(bool)) { netTick = tick, netLost = netGaveUp = false, netMulti = curl_multi_init(); }
+    ~NetTick() { netTick = nullptr; curl_multi_cleanup(netMulti); netMulti = nullptr; }
+    NetTick(const NetTick&) = delete;
+};
+
+// curl_easy_perform, but with netTick called often enough to notice a short press of a button.
+// curl's own progress callback comes only once a second while nothing arrives.
+inline CURLcode perform(CURL* c) {
+    if (!netTick || !netMulti) return curl_easy_perform(c);
+    if (curl_multi_add_handle(netMulti, c)) return CURLE_FAILED_INIT;
+    CURLcode rc = CURLE_RECV_ERROR;
+    for (int running = 1; running;) {
+        if (curl_multi_perform(netMulti, &running)) break;
+        curl_off_t got = 0;
+        curl_easy_getinfo(c, CURLINFO_SIZE_DOWNLOAD_T, &got);
+        if (got > 0) netLost = false;
+        if (!netTick(netLost)) { rc = CURLE_ABORTED_BY_CALLBACK; break; }
+        if (running) curl_multi_poll(netMulti, nullptr, 0, 50, nullptr);
+    }
+    int left;
+    while (CURLMsg* m = curl_multi_info_read(netMulti, &left))
+        if (m->msg == CURLMSG_DONE && rc != CURLE_ABORTED_BY_CALLBACK) rc = m->data.result;
+    curl_multi_remove_handle(netMulti, c);
+    return rc;
+}
+
 inline CURL* request(CURL* c, const std::string& url, std::string& body) {
     curl_easy_reset(c);
     curl_easy_setopt(c, CURLOPT_URL, url.c_str());
@@ -82,8 +118,39 @@ inline CURL* request(CURL* c, const std::string& url, std::string& body) {
     curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
-    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 15L);
     return c;
+}
+
+inline bool connectionLost(CURLcode rc) {
+    switch (rc) {
+        case CURLE_COULDNT_RESOLVE_HOST: case CURLE_COULDNT_CONNECT: case CURLE_OPERATION_TIMEDOUT: case CURLE_PARTIAL_FILE:
+        case CURLE_SEND_ERROR: case CURLE_RECV_ERROR: case CURLE_GOT_NOTHING: case CURLE_SSL_CONNECT_ERROR: return true;
+        default: return false;
+    }
+}
+
+// Runs a prepared request, and again for as long as netPatience if the connection is lost.
+inline CURLcode keepTrying(CURL* c, std::string& body) {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point since;
+    if (netTick && netGaveUp) return CURLE_COULDNT_CONNECT;  // do not wait all over again for the same package
+    for (bool first = true;; first = false) {
+        body.clear();
+        CURLcode rc = perform(c);
+        if (!netTick) return rc;
+        if (!connectionLost(rc)) {
+            if (!rc) netTick(netLost = false);
+            return rc;
+        }
+        if (first) since = Clock::now();
+        netLost = true;
+        for (int i = 0; i < 20; i++) {
+            if (!netTick(true)) return CURLE_ABORTED_BY_CALLBACK;
+            usleep(50000);
+        }
+        if (Clock::now() - since > std::chrono::seconds(netPatience)) { netGaveUp = true; return rc; }
+    }
 }
 
 // The size of the file, or 0.
@@ -92,7 +159,7 @@ inline uint64_t remoteSize(CURL* c, const std::string& url) {
     request(c, url, body);
     curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
     curl_off_t size = -1;
-    if (curl_easy_perform(c) || curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size) || size < 0) return 0;
+    if (keepTrying(c, body) || curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size) || size < 0) return 0;
     return size;
 }
 
@@ -102,7 +169,7 @@ inline bool remoteRead(CURL* c, const std::string& url, uint64_t offset, void* o
     std::string range = std::to_string(offset) + "-" + std::to_string(offset + n - 1);
     curl_easy_setopt(c, CURLOPT_RANGE, range.c_str());
     // A server that ignores ranges sends the whole file, which appendData cuts off and is refused here.
-    if (curl_easy_perform(c) || body.size() != n) return false;
+    if (keepTrying(c, body) || body.size() != n) return false;
     memcpy(out, body.data(), n);
     return true;
 }

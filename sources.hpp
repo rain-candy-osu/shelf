@@ -157,10 +157,22 @@ static bool runBackend(PadState& pad) {
     return !quit;
 }
 
+struct Network {
+    bool ok;
+    Network() {
+        SocketInitConfig cfg = *socketGetDefaultInitConfig();
+        ok = R_SUCCEEDED(socketInitialize(&cfg));
+        if (ok) curl_global_init(CURL_GLOBAL_DEFAULT);
+    }
+    ~Network() {
+        if (ok) curl_global_cleanup(), socketExit();
+    }
+};
+
 static bool fetchText(CURL* c, const std::string& url, std::string& body) {
     body.clear();
     request(c, url, body);
-    return curl_easy_perform(c) == CURLE_OK;
+    return perform(c) == CURLE_OK;
 }
 
 static bool listServer(CURL* c, const std::string& type, const std::string& url, std::vector<Item>& out) {
@@ -209,26 +221,30 @@ static bool runNetwork(PadState& pad) {
     if (type != "ApacheHTTP" && type != "URLList" && type != "FTP") type = "unsupported";
     if (type != "URLList" && !url.empty() && url.back() != '/') url += '/';
 
-    SocketInitConfig cfg = *socketGetDefaultInitConfig();
-    if (R_FAILED(socketInitialize(&cfg))) return true;
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    Network net;  // before tick, which closes its connections first
+    if (!net.ok) return true;
     CURL* c = curl_easy_init();
+    NetTick tick(whileConnecting);
+    jobStart("", 0);
     waitScreen("Network install", "Reading " + url);
     std::vector<Item> items;
     bool quit = false;
     if (type != "unsupported" && c && listServer(c, type, url, items)) {
         quit = !browsePackages(pad, "Network install", items, [&](const Item& item) -> FILE* {
+            netLost = netGaveUp = false;
             u64 size = remoteSize(c, item.url);
             std::string from = item.url;
             if (!size) return nullptr;
             return openRange(size, [c, from](uint64_t at, void* out, size_t n) { return remoteRead(c, from, at, out, n); });
-        }, [&](const std::string& folder, std::vector<Item>& out) { return listServer(c, type, folder, out); });
-    } else {
+        }, [&](const std::string& folder, std::vector<Item>& out) {
+            jobStart("", 0);
+            waitScreen("Network install", "Reading " + folder);
+            return listServer(c, type, folder, out);
+        });
+    } else if (!job.cancelled) {
         const char* why = type == "unsupported" ? "That kind of source is not supported." : "Could not read that server.";
         showNotice(pad, "Network install", why);
     }
     curl_easy_cleanup(c);
-    curl_global_cleanup();
-    socketExit();
     return !quit;
 }

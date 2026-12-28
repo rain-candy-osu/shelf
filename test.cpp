@@ -68,11 +68,38 @@ static int netClient(const std::string& url) {
     curl_easy_cleanup(c);
     return 0;
 }
+// A server that drops connections; see test_net.py.
+static int lostClient(const std::string& url) {
+    CURL* c = curl_easy_init();
+    static int ticks, lost;
+    std::string got(300000, 0), body, want;
+    for (int i = 0; i < 300000; i++) want += (char)(i % 251);
+    {
+        NetTick tick([](bool l) { ticks++, lost += l; return true; });
+        assert(remoteSize(c, url + "flaky") == 400000);
+        assert(remoteRead(c, url + "flaky", 100, &got[0], 299900) && !memcmp(got.data(), &want[100], 299900));
+        assert(lost && !netLost && !netGaveUp);  // cut twice, then whole
+        lost = 0;
+        assert(!remoteRead(c, url + "missing", 0, &got[0], 5) && !lost);  // a clear answer is not tried again
+        netPatience = 1;
+        time_t start = time(nullptr);
+        assert(!remoteRead(c, "http://127.0.0.1:1/", 0, &got[0], 5) && netGaveUp && lost);
+        for (int i = 0; i < 9; i++) assert(!remoteRead(c, "http://127.0.0.1:1/", 0, &got[0], 5));
+        assert(time(nullptr) - start < 6);
+    }
+    NetTick tick([](bool) { return ++ticks < 20; });  // cancelled while the server says nothing
+    ticks = 0;
+    time_t start = time(nullptr);
+    assert(!remoteRead(c, url + "silent", 0, &got[0], 5) && time(nullptr) - start < 4);  // asked often
+    curl_easy_cleanup(c);
+    return 0;
+}
 static void flip(const NczSection&, uint64_t, uint8_t* d, size_t n) { while (n--) *d++ ^= 0xFF; }
 int main(int argc, char** argv) {
     setlocale(LC_CTYPE, "C.UTF-8");  // the console starts like this, a PC does not
     if (argc > 1 && std::string(argv[1]) == "backend") return backendClient();
     if (argc > 2 && std::string(argv[1]) == "net") return netClient(argv[2]);
+    if (argc > 2 && std::string(argv[1]) == "lost") return lostClient(argv[2]);
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/a b/", "sdmc:/") == "sdmc:/switch/");
