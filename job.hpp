@@ -83,7 +83,7 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions, con
     std::vector<std::string> lines;
     for (const auto& a : actions) lines.push_back(tr(a));
     // Long lists start higher up, so they end on the screen.
-    int height = count + (title.empty() ? 2 : 4), top = std::max(1, std::min(13, 45 - height));
+    int height = count + (title.empty() ? 2 : 4), top = std::max(1, std::min(13, 44 - height));
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = buttonsDown(pad);

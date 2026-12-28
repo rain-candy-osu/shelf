@@ -124,6 +124,9 @@ static void box(int top, int col, int width, const std::vector<std::string>& lin
     if (!title.empty()) { text(title, false); edge('\xc3', '\xb4'); }
     for (int i = 0; i < (int)lines.size(); i++) text(lines[i], i == selected);
     edge('\xc0', '\xd9');
+    if (settings[LOOK_COLOR].value == 2) return;  // a shadow does not show on black
+    for (int i = top + 1; i < r; i++) { at(i, col + width + 1); printf("\x1b[40m %s", NORMAL); }
+    at(r, col); printf("\x1b[40m%*s%s", width + 2, "", NORMAL);
 }
 
 static std::vector<Entry> list(const std::string& path, std::string& status) {
