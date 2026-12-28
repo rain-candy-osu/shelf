@@ -12,6 +12,7 @@ Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nin
 - Installs NSP, NSZ, XCI and XCZ packages from the SD card, a game card, a computer (Librarian) or a
   network source
 - Browses the SD card: copy, move, rename, delete, extract archives, view text, hex and images, start NRO files
+- Searches a folder or your installed games by name: press **(-)**
 - Adds NRO files to the Home Menu: press **Y** on one in the file browser. Needs signature patches, like other
   homebrew titles, and Atmosphère 1.8 or newer
 - Manages installed games: move, delete, check files, dump to SD

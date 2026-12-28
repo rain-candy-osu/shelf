@@ -100,6 +100,15 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "backend") return backendClient();
     if (argc > 2 && std::string(argv[1]) == "net") return netClient(argv[2]);
     if (argc > 2 && std::string(argv[1]) == "lost") return lostClient(argv[2]);
+    {
+        std::vector<std::string> names = {"Pokémon Black 2", "OMORI", "POKÉMON Scarlet", "Игра.nsp"};
+        auto is = [&](const char* text, int from, int at, int nth, int total) {
+            Match m = findMatch(names, text, from);
+            return m.at == at && m.nth == nth && m.total == total;
+        };
+        assert(is("pokemon", 0, 0, 1, 2) && is("Pokémon", 1, 2, 2, 2) && is("pokemon", 3, 0, 1, 2));  // goes round
+        assert(is("игра", 0, 3, 1, 1) && is("ИГРА", 4, 3, 1, 1) && is("zelda", 0, -1, 0, 0) && !findMatch({}, "a", 0).total);
+    }
     assert(parentDir("sdmc:/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/", "sdmc:/") == "sdmc:/");
     assert(parentDir("sdmc:/switch/a b/", "sdmc:/") == "sdmc:/switch/");

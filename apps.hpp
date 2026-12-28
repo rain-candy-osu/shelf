@@ -132,6 +132,7 @@ struct Part;
 static std::string dumpPart(u64 app, const Part& part);  // dump.hpp
 static std::string titleActions(PadState& pad, u64 app, const Part& selected);  // titles.hpp
 static std::string playText(u64 app);
+static std::string searchNames(const std::vector<std::string>& names, int& sel);  // viewer.hpp
 static bool runVerify(PadState& pad, const std::vector<std::pair<u64, std::string>>& titles);  // verify.hpp
 
 // Returns false when the user asked to quit the app.
@@ -243,6 +244,11 @@ static bool runApps(PadState& pad) {
                 if ((int)marked.size() == count) marked.clear();
                 else for (const Title& t : titles) marked.insert(t.id);
             }
+            if (count && (k & HidNpadButton_Minus)) {
+                std::vector<std::string> names;
+                for (const Title& t : titles) names.push_back(t.name);
+                status = searchNames(names, sel);
+            }
             if (k & HidNpadButton_R) { bySize = !bySize; resort = true; sel = 0; continue; }
         }
 
@@ -280,7 +286,7 @@ static bool runApps(PadState& pad) {
             }
             at(40, 4); say(status);
             if (R_FAILED(rc)) { at(41, 4); say(failed("Could not read the title list", rc)); }
-            at(42, 4); say("A info Y check L move X delete R sort ZR mark ZL all B back (+) exit");
+            at(42, 4); say("A info Y check L move X delete R sort ZR mark ZL all (-) search B back");
         }
         if (confirm) {
             const Title& t = titles[sel];

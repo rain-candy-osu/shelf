@@ -19,6 +19,18 @@ static bool typeText(const char* title, const std::string& initial, std::string&
     return R_SUCCEEDED(rc);
 }
 
+// Asks for a text and moves sel to the next name with it. Returns the status line.
+static std::string searchNames(const std::vector<std::string>& names, int& sel) {
+    static std::string last;  // offered again, so the same search goes on to the next match
+    std::string text;
+    if (!typeText("Search", last, text) || text.empty()) return "";
+    Match m = findMatch(names, text, text == last ? sel + 1 : sel);
+    last = text;
+    if (!m.total) return "Nothing here has that in its name.";
+    sel = m.at;
+    return "Match " + std::to_string(m.nth) + " of " + std::to_string(m.total) + "." + (m.total > 1 ? " Search again for the next one." : "");
+}
+
 constexpr size_t TEXT_MAX = 1 << 20;
 
 static bool looksBinary(const std::string& path) {

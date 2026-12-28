@@ -329,11 +329,15 @@ int main(int argc, char** argv) {
             }
             if ((k & HidNpadButton_Minus) && browsing) {  // [Local sources] folders
                 auto folders = configList("Local sources");
-                std::vector<std::string> names = {"SD card root"};
+                std::vector<std::string> names = {"Search this folder...", "SD card root"};
                 for (const auto& f : folders) names.push_back(f.first);
                 int pick = popupMenu(pad, names);
-                if (pick >= 0) {
-                    cwd = pick ? folders[pick - 1].second : ROOT;
+                if (pick == 0) {
+                    names.clear();
+                    for (const auto& e : items) names.push_back(e.name);
+                    status = searchNames(names, sel);
+                } else if (pick > 0) {
+                    cwd = pick > 1 ? folders[pick - 2].second : ROOT;
                     if (cwd.rfind(ROOT, 0) != 0) cwd = ROOT;
                     if (cwd.back() != '/') cwd += '/';
                     reload = true;

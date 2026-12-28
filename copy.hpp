@@ -37,6 +37,38 @@ inline std::string asciiName(const std::string& s) {
     return out;
 }
 
+// For searching: lower case, and without accents on Latin letters, so "pokemon" finds "Pokémon".
+inline std::string searchKey(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char c = s[i], next = i + 1 < s.size() ? s[i + 1] : 0;
+        if (c == 0xC3 && (next & 0xC0) == 0x80) out += asciiName(s.substr(i++, 2));
+        else if (c == 0xD0 && next >= 0x90 && next < 0xA0) out += c, out += next + 0x20, i++;  // Cyrillic capitals, in two ranges
+        else if (c == 0xD0 && next >= 0xA0 && next < 0xB0) out += (char)0xD1, out += next - 0x20, i++;
+        else out += c;
+    }
+    for (char& c : out) if (c >= 'A' && c <= 'Z') c += 32;
+    return out;
+}
+
+struct Match { int at = -1, nth = 0, total = 0; };
+
+// The first name at or after `from` that contains the text, going round at the end.
+inline Match findMatch(const std::vector<std::string>& names, const std::string& text, int from) {
+    Match m;
+    std::string key = searchKey(text);
+    int first = -1, firstAfter = -1, nthAfter = 0;
+    for (int i = 0; i < (int)names.size(); i++) {
+        if (searchKey(names[i]).find(key) == std::string::npos) continue;
+        m.total++;
+        if (first < 0) first = i;
+        if (firstAfter < 0 && i >= from) firstAfter = i, nthAfter = m.total;
+    }
+    m.at = firstAfter < 0 ? first : firstAfter;
+    m.nth = firstAfter < 0 ? (first >= 0) : nthAfter;
+    return m;
+}
+
 // FAT32 cards cannot hold a file over 4 GB. The console keeps a bigger one as a folder of parts this size.
 inline uint64_t fatLimit = 0xFFFF0000;  // only the tests change it
 // Set on the console: turns a closed file into a split one, which can then keep growing.
