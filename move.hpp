@@ -70,7 +70,7 @@ static std::string moveParts(u64 app, NcmStorageId from, NcmStorageId to, NcmCon
     }
     if (parts.empty()) return "It is already there.";
     s64 free = 0;
-    if (R_FAILED(nsGetFreeSpaceSize(to, &free)) || (u64)free < total) return "Not enough free space at the destination.";
+    if (R_FAILED(nsGetFreeSpaceSize(to, &free)) || (u64)free < total + spareSpace(to)) return "Not enough free space at the destination.";
 
     jobStart("Moving (copy, then verify)", total * 2);
     std::vector<NcmContentId> added;
@@ -94,9 +94,8 @@ static std::string moveParts(u64 app, NcmStorageId from, NcmStorageId to, NcmCon
                 error = streamContent(src, info.content_id, size, before);
             } else {
                 NcmPlaceHolderId ph;
-                if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&dst, &ph))
-                    || R_FAILED(ncmContentStorageCreatePlaceHolder(&dst, &info.content_id, &ph, size)))
-                    return undo("Cannot create a placeholder.");
+                Result rc = newPlaceHolder(dst, info.content_id, ph, size);
+                if (R_FAILED(rc)) return undo(storageError(rc, "Cannot create a placeholder."));
                 error = streamContent(src, info.content_id, size, before, &dst, &ph);
                 if (error.empty() && R_FAILED(ncmContentStorageRegister(&dst, &info.content_id, &ph)))
                     error = "Cannot register the copy.";

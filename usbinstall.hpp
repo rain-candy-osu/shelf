@@ -32,7 +32,7 @@ struct Stage {
                 if (ext == ".ncz") return fail("Copy compressed packages to shelf/inbox instead.");
             }
             s64 free = 0;
-            u64 reserve = installTarget == NcmStorageId_BuiltInUser ? 512ULL << 20 : 0;
+            u64 reserve = spareSpace(installTarget);
             if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free < total + reserve)
                 return fail("Not enough free space there.");
             return true;
@@ -52,22 +52,22 @@ struct Stage {
                 }
                 if (R_FAILED(ncmContentStorageHas(&cs, &has, &id))) return fail("Cannot query the storage.");
                 if (!has) {
-                    if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&cs, &ph))
-                        || R_FAILED(ncmContentStorageCreatePlaceHolder(&cs, &id, &ph, f.size)))
-                        return fail("Cannot create a placeholder.");
+                    Result rc = newPlaceHolder(cs, id, ph, f.size);
+                    if (R_FAILED(rc)) return fail(storageError(rc, "Cannot create a placeholder."));
                     writing = true;
                     sha256ContextCreate(&sha);
                 }
             }
             if (has) return true;
-            if (R_FAILED(ncmContentStorageWritePlaceHolder(&cs, &ph, at, data, n))) return fail("Writing failed.");
+            Result rc = ncmContentStorageWritePlaceHolder(&cs, &ph, at, data, n);
+            if (R_FAILED(rc)) return fail(storageError(rc, "Writing failed."));
             sha256ContextUpdate(&sha, data, n);
             staged += n;
             if (at + n < f.size) return true;
             u8 hash[32];
             sha256ContextGetHash(&sha, hash);
             if (memcmp(hash, id.c, 16)) return fail("Hash mismatch: the NSP is damaged or modified.");
-            Result rc = ncmContentStorageRegister(&cs, &id, &ph);
+            rc = ncmContentStorageRegister(&cs, &id, &ph);
             if (R_FAILED(rc)) {
                 bool there = false, partial = false;
                 ncmContentStorageHas(&cs, &there, &id);

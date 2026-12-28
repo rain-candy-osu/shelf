@@ -202,7 +202,7 @@ static std::string updateTitleDb() {
     bool ok = f && !ferror(f);
     if (f && fclose(f)) ok = false;
     if (ok) remove(TITLES_FILE), ok = !rename(partial.c_str(), TITLES_FILE);
-    if (!ok) return "Could not write to the SD card.";
+    if (!ok) { remove(partial.c_str()); return "Could not write to the SD card."; }
     titleNames = names;
     return std::to_string(names.size()) + " title names saved.";
 }

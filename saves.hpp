@@ -74,8 +74,13 @@ static std::string backupSave(const Save& s) {
     if (ok && treeSize(partial) != treeSize("save:/")) ok = false, error = "the SD card hides some file names";
     if (ok && rename(partial.c_str(), dir.c_str())) ok = false, error = strerror(errno);
     fsdevUnmountDevice("save");
-    if (copyTick && job.cancelled) { removeContents(partial + "/"); rmdir(partial.c_str()); }
-    return ok ? BACKED_UP + dir.substr(5) : "Backup FAILED (" + error + "). Do not rely on it.";
+    if (!ok) {
+        s64 free = 0;
+        if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &free)) && free < 1 << 20) error = "the SD card is full";
+        removeContents(partial + "/");
+        rmdir(partial.c_str());
+    }
+    return ok ? BACKED_UP + dir.substr(5) : "Backup FAILED (" + error + ").";
 }
 
 static const std::string SAVES_DIR = "sdmc:/shelf/saves/";

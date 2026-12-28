@@ -138,8 +138,10 @@ static std::string saveStream(const std::string& path, u64 size, const RangeRead
     fsdevDeleteDirectoryRecursively(partial.c_str());
     // Over 4 GB the console splits the file into a folder, which FAT32 cards need and installers read as one file.
     if (size >= 0xFFFF0000ULL
-        && R_FAILED(fsFsCreateFile(fsdevGetDeviceFileSystem("sdmc"), partial.c_str() + 5, size, FsCreateOption_BigFile)))
+        && R_FAILED(fsFsCreateFile(fsdevGetDeviceFileSystem("sdmc"), partial.c_str() + 5, size, FsCreateOption_BigFile))) {
+        fsdevDeleteDirectoryRecursively(partial.c_str());
         return "Cannot create the file.";
+    }
     FILE* f = fopen(partial.c_str(), size >= 0xFFFF0000ULL ? "r+b" : "wb");
     if (!f) return "Cannot create the file.";
     static u8 buf[0x100000];

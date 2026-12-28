@@ -30,6 +30,19 @@ static void setTarget(int to) {
         installTarget = NcmStorageId_BuiltInUser;
 }
 
+// Kept free on top of what an install needs. On the SD card it covers folders and rounding up to whole blocks.
+static u64 spareSpace(NcmStorageId id) { return id == NcmStorageId_BuiltInUser ? 512ULL << 20 : 8ULL << 20; }
+
+// What to say when the content storage refuses something: the file system's results 30 to 45 mean it is full.
+static const char* storageError(Result rc, const char* other) {
+    return R_MODULE(rc) == 2 && R_DESCRIPTION(rc) >= 30 && R_DESCRIPTION(rc) <= 45 ? "Not enough free space there." : other;
+}
+
+static Result newPlaceHolder(NcmContentStorage& cs, const NcmContentId& id, NcmPlaceHolderId& ph, u64 size) {
+    Result rc = ncmContentStorageGeneratePlaceHolderId(&cs, &ph);
+    return R_FAILED(rc) ? rc : ncmContentStorageCreatePlaceHolder(&cs, &id, &ph, size);
+}
+
 static std::string hexId(const NcmContentId& id) {
     char out[33];
     for (int i = 0; i < 16; i++) snprintf(out + i * 2, 3, "%02x", id.c[i]);
@@ -76,9 +89,8 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
         if (const char* bad = ncz->open(f, file.offset, file.size)) return readError(bad);
     } else if (fseeko(f, file.offset, SEEK_SET)) return readError("Cannot read the file.");
     NcmPlaceHolderId ph;
-    if (R_FAILED(ncmContentStorageGeneratePlaceHolderId(&cs, &ph))
-        || R_FAILED(ncmContentStorageCreatePlaceHolder(&cs, &id, &ph, size)))
-        return "Cannot create a placeholder.";
+    Result rc = newPlaceHolder(cs, id, ph, size);
+    if (R_FAILED(rc)) return storageError(rc, "Cannot create a placeholder.");
 
     static u8 buf[0x100000];
     Sha256Context sha;
@@ -88,7 +100,7 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
         size_t n = std::min<u64>(sizeof buf, size - done);
         n = ncz ? ncz->read(buf, n) : fread(buf, 1, n, f);
         if (!n) error = readError("Cannot read or decompress a content file.");
-        else if (R_FAILED(ncmContentStorageWritePlaceHolder(&cs, &ph, done, buf, n))) error = "Writing failed.";
+        else if (R_FAILED(rc = ncmContentStorageWritePlaceHolder(&cs, &ph, done, buf, n))) error = storageError(rc, "Writing failed.");
         sha256ContextUpdate(&sha, buf, n);
         done += n;
         if (error.empty() && !jobTick(n)) error = "Cancelled. Nothing was installed.";
@@ -97,7 +109,7 @@ static std::string writeContent(FILE* f, const PfsFile& file, u64 size, NcmConte
     sha256ContextGetHash(&sha, got);
     if (error.empty() && memcmp(got, hash ? hash : id.c, hash ? 32 : 16)) error = "Hash mismatch: the NSP is damaged or modified.";
     if (error.empty()) {
-        Result rc = ncmContentStorageRegister(&cs, &id, &ph);
+        rc = ncmContentStorageRegister(&cs, &id, &ph);
         // "Already exists" for content the storage does not have: a leftover that lost its archive bit.
         if (rc == 0x805 && dropBrokenContent(cs, id)) rc = ncmContentStorageRegister(&cs, &id, &ph);
         char text[64];
@@ -223,7 +235,7 @@ static std::string installNsp(FILE* f, const std::vector<PfsFile>& files, NcmCon
     }
     std::string badTicket = checkTickets(tickets);
     if (!badTicket.empty()) return badTicket;
-    u64 reserve = installTarget == NcmStorageId_BuiltInUser ? 512ULL << 20 : 0;
+    u64 reserve = spareSpace(installTarget);
     s64 free = 0;
     if (R_FAILED(nsGetFreeSpaceSize(installTarget, &free)) || (u64)free + staged < meta->size + reserve)
         return "Not enough free space there.";
