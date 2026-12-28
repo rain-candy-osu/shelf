@@ -41,6 +41,21 @@ inline std::string readEntry(const std::string& path, const char* name, size_t m
     return out;
 }
 
+// Reads the whole archive. Returns the size of its files, or -1 if any of it is damaged.
+inline long long archiveSize(const std::string& path) {
+    archive* a = openArchive(path);
+    if (!a) return -1;
+    archive_entry* e;
+    static char buf[0x10000];
+    long long total = 0;
+    la_ssize_t n = 0;
+    int rc;
+    while (n >= 0 && (rc = archive_read_next_header(a, &e)) >= ARCHIVE_WARN && rc != ARCHIVE_EOF)
+        while ((n = archive_read_data(a, buf, sizeof buf)) > 0) total += n;
+    archive_read_free(a);
+    return n < 0 || rc != ARCHIVE_EOF ? -1 : total;
+}
+
 // Extracts into dir (ends in '/'), which must exist. Never overwrites. Names starting with `skip` are left out.
 // tick is given each chunk size and returns false to stop. Returns an error or "".
 inline std::string extractArchive(const std::string& path, const std::string& dir, const char* skip = nullptr,

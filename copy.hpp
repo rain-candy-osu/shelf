@@ -42,6 +42,10 @@ inline uint64_t fatLimit = 0xFFFF0000;  // only the tests change it
 // Set on the console: turns a closed file into a split one, which can then keep growing.
 inline bool (*splitBig)(const std::string& path) = nullptr;
 
+// Set while writing a save in pieces: called with every file closed each time about commitEvery bytes were written.
+inline bool (*commitNow)() = nullptr;
+inline uint64_t commitEvery = 0, uncommitted = 0;
+
 // fwrite at offset `at`, splitting the file when it fills the first part. f is reopened, and null if that failed.
 inline bool bigWrite(FILE*& f, const std::string& path, uint64_t& at, const void* data, size_t n) {
     const char* from = (const char*)data;
@@ -54,7 +58,13 @@ inline bool bigWrite(FILE*& f, const std::string& path, uint64_t& at, const void
         from += head, at += head, n -= head;
     }
     at += n;
-    return fwrite(from, 1, n, f) == n;
+    if (fwrite(from, 1, n, f) != n) return false;
+    // A save counts whole 16 KB blocks.
+    if (!commitNow || (uncommitted += (n + 0x3FFF) & ~(size_t)0x3FFF) < commitEvery) return true;
+    uncommitted = 0;
+    int closed = fclose(f);
+    f = nullptr;
+    return !closed && commitNow() && (f = fopen(path.c_str(), "r+b")) && !fseeko(f, at, SEEK_SET);
 }
 
 // Set to watch a copy. It is given each chunk size and returns false to stop.

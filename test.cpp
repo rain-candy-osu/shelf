@@ -341,6 +341,23 @@ int main(int argc, char** argv) {
     splitBig = nullptr, fatLimit = 0xFFFF0000;
     remove("t_big"), remove("t_big2");
 
+    // A save written in pieces: a commit after every few blocks, and the files come out the same.
+    static int commits;
+    commitNow = [] { commits++; return true; };
+    commitEvery = 0x20000;
+    assert(!system("rm -rf t_p && mkdir -p t_p/in/sub t_p/a t_p/b && head -c 700000 /dev/urandom > t_p/in/sub/big && for i in 1 2 3 4 5 6 7 8 9; do echo $i > t_p/in/$i; done"
+                   " && cd t_p/in && python3 -m zipfile -c ../z.zip sub 1 2 3 4 5 6 7 8 9"));
+    assert(copyTree("t_p/in/", "t_p/a/") && commits == 6 && !system("diff -r t_p/in t_p/a"));  // 43 blocks and 9 small files
+    commits = 0, uncommitted = 0;
+    assert(extractArchive("t_p/z.zip", "t_p/b/").empty() && commits == 6 && !system("diff -r t_p/in t_p/b"));
+    commitNow = [] { return false; };
+    assert(!copyFile("t_p/in/sub/big", "t_p/c") && !extractArchive("t_p/z.zip", "t_p/b/x").empty());
+    commitNow = nullptr;
+    assert(archiveSize("t_p/z.zip") == 700018 && archiveSize("t_p/in/1") == -1 && archiveSize("t_p/missing") == -1);
+    assert(!system("python3 -c \"d=bytearray(open('t_p/z.zip','rb').read());d[5000]^=1;open('t_p/bad.zip','wb').write(d)\""));
+    assert(archiveSize("t_p/bad.zip") == -1);
+    assert(!system("rm -rf t_p"));
+
     assert(cardName({{"ab.cnmt.nca", 1}, {"0123456789abcdef0000000000000000.tik", 1}}) == "Game card 0123456789abcdef");
     assert(cardName({{"x.nca", 1}, {"fedcba9876543210ffffffffffffffff.cnmt.nca", 1}}) == "Game card fedcba9876543210");
     assert(titlesStatus(1, 2, "Cancelled. Nothing was installed.") == "Cancelled. 1 of 2 titles installed.");

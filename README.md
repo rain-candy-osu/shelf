@@ -15,7 +15,7 @@ Shelf is an early release, so expect some bugs! Shelf is not affiliated with Nin
 - Adds NRO files to the Home Menu: press **Y** on one in the file browser. Needs signature patches, like other
   homebrew titles, and Atmosphère 1.8 or newer
 - Manages installed games: move, delete, check files, dump to SD
-- Backs up and restores saves
+- Backs up and restores saves, one at a time or all at once
 - Connects to a computer over MTP, or runs an FTP server or a read-only HTTP server
 - Tickets, unused content cleanup, game update check, activity log
 - Tools: delete a user, a Wi-Fi network or parental controls, start a random game, system information, clock sync,

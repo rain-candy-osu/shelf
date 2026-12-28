@@ -44,6 +44,8 @@ static std::string gameName(u64 id) {
     return knownName(id);
 }
 
+static const std::string BACKED_UP = "Backed up to ";
+
 static std::string backupSave(const Save& s) {
     if (!mountSave(s, true))
         return "Could not open the save. Close the game and try again.";
@@ -60,6 +62,9 @@ static std::string backupSave(const Save& s) {
     dir += "/" + asciiName(safeName(s.game)) + " [" + id + "]";
     mkdir(dir.c_str(), 0777);
     dir += "/" + std::string(stamp) + " " + asciiName(safeName(s.user));
+    // Two users can end up with the same name here, within the same second.
+    struct stat st;
+    while (!stat(dir.c_str(), &st) || !stat((dir + ".partial").c_str(), &st)) dir += " (2)";
     std::string partial = dir + ".partial";
 
     // Only a fully copied backup loses the .partial suffix.
@@ -69,7 +74,8 @@ static std::string backupSave(const Save& s) {
     if (ok && treeSize(partial) != treeSize("save:/")) ok = false, error = "the SD card hides some file names";
     if (ok && rename(partial.c_str(), dir.c_str())) ok = false, error = strerror(errno);
     fsdevUnmountDevice("save");
-    return ok ? "Backed up to " + dir.substr(5) : "Backup FAILED (" + error + "). Do not rely on it.";
+    if (copyTick && job.cancelled) { removeContents(partial + "/"); rmdir(partial.c_str()); }
+    return ok ? BACKED_UP + dir.substr(5) : "Backup FAILED (" + error + "). Do not rely on it.";
 }
 
 static const std::string SAVES_DIR = "sdmc:/shelf/saves/";
@@ -153,9 +159,6 @@ static std::string pickBackup(PadState& pad, const Save& s) {
     return "";
 }
 
-// Nothing reaches the save until the single commit at the end, so a failure leaves it as it was.
-// A zip is unpacked straight into the save: the SD card can leave names out of listings, so a copy there loses files.
-// shortcut: a save bigger than its journal fails to restore, commit in chunks if users hit that.
 static bool isEmptyDir(const std::string& path) {
     DIR* d = opendir(path.c_str());
     bool empty = !d || !readdir(d);
@@ -163,24 +166,69 @@ static bool isEmptyDir(const std::string& path) {
     return empty;
 }
 
-static std::string restoreSave(const Save& s, const std::string& from) {
-    bool zip = hasExt(from, ".zip");
-    if (!zip && isEmptyDir(from)) return "That backup is empty or unreadable. Nothing was changed.";
+static bool commitSave() { return R_SUCCEEDED(fsdevCommitDevice("save")); }
 
-    std::string safety = backupSave(s);
-    if (safety.rfind("Backed up", 0) != 0) return "Could not back up the current save. Nothing was changed.";
-
-    if (!mountSave(s, false))
-        return "Could not open the save. Close the game and try again.";
+// Replaces what is in the save. With piece 0 there is one commit at the end, so a failure leaves the save as it was.
+// Otherwise it commits about every `piece` bytes, and a failure can leave the save half written.
+// A zip is unpacked straight into the save: the SD card can leave names out of listings, so a copy there loses files.
+static std::string writeSave(const Save& s, const std::string& from, u64 piece) {
+    if (!mountSave(s, false)) return "Could not open the save. Close the game and try again.";
     std::string error;
     if (!removeContents("save:/")) error = strerror(errno);
-    else if (zip) error = extractArchive(from, "save:/", ".dbi_");
-    else if (!copyTree(from, "save:/")) error = strerror(errno);
+    else if (piece && !commitSave()) error = "Could not commit.";
+    if (error.empty()) {
+        commitNow = piece ? commitSave : nullptr;
+        commitEvery = piece, uncommitted = 0;
+        if (hasExt(from, ".zip")) error = extractArchive(from, "save:/", ".dbi_");
+        else if (!copyTree(from, "save:/")) error = strerror(errno);
+        commitNow = nullptr;
+    }
     if (error.empty() && isEmptyDir("save:/")) error = "That backup is empty.";
-    if (error.empty() && R_FAILED(fsdevCommitDevice("save"))) error = "Could not commit.";
+    if (error.empty() && !commitSave()) error = "Could not commit.";
     fsdevUnmountDevice("save");  // discards anything not committed
+    return error;
+}
+
+static std::string restoreSave(const Save& s, const std::string& from) {
+    long long size = hasExt(from, ".zip") ? archiveSize(from) : isEmptyDir(from) ? -1 : treeSize(from);
+    if (size < 0) return "That backup is empty or unreadable. Nothing was changed.";
+    FsSaveDataExtraData extra = {};
+    bool known = R_SUCCEEDED(fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(&extra, sizeof extra, FsSaveDataSpaceId_User, s.saveId));
+    if (known && size > extra.data_size) return "That backup does not fit in the save. Press X and make the save bigger.";
+
+    std::string safety = backupSave(s);
+    if (safety.rfind(BACKED_UP, 0) != 0) return "Could not back up the current save. Nothing was changed.";
+    safety = "sdmc:" + safety.substr(BACKED_UP.size()) + "/";
+
+    std::string error = writeSave(s, from, 0);
+    // One commit cannot hold more than the journal, so a big save has to go in pieces.
+    u64 piece = extra.journal_size / 2;
+    if (!error.empty() && known && size > (long long)piece) {
+        error = writeSave(s, from, piece);
+        if (!error.empty()) {
+            bool back = isEmptyDir(safety) || writeSave(s, safety, piece).empty();
+            return "Restore FAILED (" + error + (back ? "). The previous save was put back." : "). The old save is in /shelf/saves/.");
+        }
+    }
     return error.empty() ? "Restored. The previous save is in /shelf/saves/."
                          : "Restore FAILED (" + error + "). The save was not committed.";
+}
+
+// Hold B to cancel. Returns the status line.
+static std::string backupAll(const std::vector<Save>& saves) {
+    std::string failures, total = std::to_string(saves.size());
+    size_t good = 0, tried = 0;
+    copyTick = jobTick;
+    for (const Save& s : saves) {
+        jobStart("Backing up " + std::to_string(++tried) + " of " + total + ": " + s.game, 0);
+        if (!jobTick(0)) break;  // shows the screen, also for a save without files
+        if (backupSave(s).rfind(BACKED_UP, 0) == 0) good++;
+        else if (job.cancelled) break;
+        else failures += (failures.empty() ? "" : ", ") + s.game + " (" + s.user + ")";
+    }
+    copyTick = nullptr;
+    if (job.cancelled) return "Cancelled after " + std::to_string(good) + " of " + total + " saves.";
+    return std::to_string(good) + " of " + total + " saves backed up." + (failures.empty() ? "" : " Failed: " + failures);
 }
 
 // Account, device and BCAT saves. The account service must be open.
@@ -211,7 +259,7 @@ static std::string saveActions(PadState& pad, std::vector<Save>& saves, int sel)
     if (pick == 0) {
         if (!askYes(pad, "Delete this save of " + s.user + "?", s.game.substr(0, 50))) return "";
         std::string backup = backupSave(s);
-        if (backup.rfind("Backed up", 0) != 0) return "Could not back it up, so nothing was deleted.";
+        if (backup.rfind(BACKED_UP, 0) != 0) return "Could not back it up, so nothing was deleted.";
         FsSaveDataAttribute attr = attrOf(s);
         if (R_FAILED(fsDeleteSaveDataFileSystemBySaveDataAttribute(FsSaveDataSpaceId_User, &attr)))
             return "Could not delete it. Close the game first.";
@@ -256,6 +304,11 @@ static bool runSaves(PadState& pad) {
         if (count && step) { sel = (sel + step + count) % count; status.clear(); }
         bool start = count && (k & HidNpadButton_A);
         if (start) status = "Backing up, do not close the app...";
+        if (count && (k & HidNpadButton_L)) {
+            appletLockExit();
+            status = backupAll(saves);
+            appletUnlockExit();
+        }
         std::string from;
         if (count && (k & HidNpadButton_Y)) from = pickBackup(pad, saves[sel]);
         if (!from.empty()) { start = true; status = "Restoring, do not close the app..."; }
@@ -279,7 +332,7 @@ static bool runSaves(PadState& pad) {
             at(40, 4); say(status);
             std::string text = glyphs(tr(status));
             if (text.size() > 74) { at(41, 4); printf("%.74s", text.c_str() + 74); }
-            at(42, 4); say("A - back up, Y - restore, X - delete or enlarge, B - back, (+) - exit");
+            at(42, 4); say("A back up  L back up all  Y restore  X delete/enlarge  B back  (+) exit");
             consoleUpdate(NULL);
         }
     }
