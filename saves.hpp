@@ -146,9 +146,7 @@ static std::string pickBackup(PadState& pad, const Save& s) {
         if (!count) { at(7, 4); say("No backups for this game yet."); }
         at(42, 4); say("A - restore, B - cancel");
         if (confirm) {
-            const std::string lines[] = {"", "Overwrite the save of", s.user + "?", "",
-                                         "It is backed up first.", "", "X - overwrite    B - cancel", ""};
-            for (int i = 0; i < 8; i++) { at(18 + i, 20); printf(POPUP "  %-38.38s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
+            box(18, 20, 40, {tr("Overwrite the save of"), tr(s.user + "?"), "", tr("It is backed up first."), "", tr("X - overwrite    B - cancel")});
         }
         consoleUpdate(NULL);
     }

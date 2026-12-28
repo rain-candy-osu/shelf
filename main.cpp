@@ -111,6 +111,21 @@ static void row(int r, const std::string& left, const std::string& right, bool s
     printf("%s%-*.*s%12s", selected ? SELECT : DIM, width, width, glyphs(left).c_str(), end.c_str()); fputs(NORMAL, stdout);
 }
 
+// A popup with a line around it, in the style of an old BIOS. The text is width wide, starting at col.
+static void box(int top, int col, int width, const std::vector<std::string>& lines, int selected = -1, const std::string& title = "") {
+    const std::string line(width, '\xc4');
+    int r = top;
+    auto edge = [&](char left, char right) { at(r++, col - 1); printf("%s" POPUP "%c%s%c%s", NORMAL, left, line.c_str(), right, NORMAL); };
+    auto text = [&](const std::string& s, bool bar) {
+        at(r++, col - 1);
+        printf("%s" POPUP "\xb3%s%s  %-*.*s%s" POPUP "\xb3%s", NORMAL, NORMAL, bar ? SELECT : POPUP, width - 2, width - 2, glyphs(s).c_str(), NORMAL, NORMAL);
+    };
+    edge('\xda', '\xbf');
+    if (!title.empty()) { text(title, false); edge('\xc3', '\xb4'); }
+    for (int i = 0; i < (int)lines.size(); i++) text(lines[i], i == selected);
+    edge('\xc0', '\xd9');
+}
+
 static std::vector<Entry> list(const std::string& path, std::string& status) {
     std::vector<Entry> out;
     DIR* d = opendir(path.c_str());
@@ -357,11 +372,7 @@ int main(int argc, char** argv) {
             at(41, 4); say(status);
             at(42, 4); say("A open  B back  X delete  Y actions  ZR mark  ZL all  (-) jump  (+) exit");
             if (confirm) {
-                const std::string lines[] = {"", tr("Delete?"), targets.size() > 1 ? tr(std::to_string(targets.size()) + " marked items") : targets[0], tr("Folders go with everything inside."), tr("A - yes    B - no"), ""};
-                for (int i = 0; i < 6; i++) {
-                    at(18 + i, 20);
-                    printf(POPUP "  %-38.38s", glyphs(lines[i]).c_str()); fputs(NORMAL, stdout);
-                }
+                box(18, 20, 40, {tr("Delete?"), targets.size() > 1 ? tr(std::to_string(targets.size()) + " marked items") : targets[0], tr("Folders go with everything inside."), tr("A - yes    B - no")});
             }
         }
         consoleUpdate(NULL);

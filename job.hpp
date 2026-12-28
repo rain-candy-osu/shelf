@@ -80,6 +80,10 @@ static bool jobTick(size_t bytes) {
 // A small list to choose from. Returns the choice, or -1 when closed.
 static int popupMenu(PadState& pad, const std::vector<std::string>& actions, const std::string& title = "") {
     int sel = 0, count = actions.size();
+    std::vector<std::string> lines;
+    for (const auto& a : actions) lines.push_back(tr(a));
+    // Long lists start higher up, so they end on the screen.
+    int height = count + (title.empty() ? 2 : 4), top = std::max(1, std::min(13, 45 - height));
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = buttonsDown(pad);
@@ -87,11 +91,7 @@ static int popupMenu(PadState& pad, const std::vector<std::string>& actions, con
         if (k & HidNpadButton_AnyDown) sel = (sel + 1) % count;
         if (k & HidNpadButton_AnyUp) sel = (sel + count - 1) % count;
         if (k & HidNpadButton_A) return sel;
-        if (!title.empty()) for (int i = 0; i < 2; i++) { at(12 + i, 20); printf(POPUP "  %-38.38s", i ? "" : glyphs(tr(title)).c_str()); }
-        for (int i = 0; i < count; i++) {
-            at(14 + i, 20);
-            printf("%s  %-38.38s", i == sel ? SELECT : POPUP, glyphs(tr(actions[i])).c_str()); fputs(NORMAL, stdout);
-        }
+        box(top, 20, 40, lines, sel, tr(title));
         consoleUpdate(NULL);
     }
     return -1;
@@ -102,8 +102,7 @@ static void showNotice(PadState& pad, const std::string& message, const std::str
     while (appletMainLoop()) {
         padUpdate(&pad);
         if (padGetButtonsDown(&pad) & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) break;
-        const std::string lines[] = {"", message, detail, "", "A - OK", ""};
-        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
+        box(18, 14, 52, {tr(message), tr(detail), "", tr("A - OK")});
         consoleUpdate(NULL);
     }
 }
@@ -115,8 +114,7 @@ static bool askYes(PadState& pad, const std::string& question, const std::string
         u64 k = padGetButtonsDown(&pad);
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
         if (k & HidNpadButton_X) return true;
-        const std::string lines[] = {"", question, detail, "", "X - yes    B - no", ""};
-        for (int i = 0; i < 6; i++) { at(18 + i, 14); printf(POPUP "  %-50.50s", glyphs(tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
+        box(18, 14, 52, {tr(question), tr(detail), "", tr("X - yes    B - no")});
         consoleUpdate(NULL);
     }
     return false;

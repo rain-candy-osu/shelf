@@ -312,7 +312,9 @@ static bool runApps(PadState& pad) {
                     lines[7] = "Free there: " + formatSize(free);
                 }
             }
-            for (int i = 0; i < 11; i++) { at(16 + i, 20); printf(POPUP "  %-38.38s", glyphs(lines[i] == t.name ? lines[i] : tr(lines[i])).c_str()); fputs(NORMAL, stdout); }
+            std::vector<std::string> shown;  // the line around the box takes the place of the first and last
+            for (int i = 1; i < 10; i++) shown.push_back(lines[i] == t.name ? lines[i] : tr(lines[i]));
+            box(16, 20, 40, shown);
         }
         consoleUpdate(NULL);
     }
