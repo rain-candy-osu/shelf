@@ -37,7 +37,8 @@ Corrections are welcome. `make test` checks that each line fits on the screen.
    homebrew more memory than the album does, and launching a title from Shelf needs it.
 
 When it starts, Shelf asks GitHub whether there is a newer release and offers to update itself. You can skip a
-version, and it will not ask again until the next one.
+version, and it will not ask again until the next one, or turn the check off in Shelf Settings. You then have to get
+new features and bug fixes, critical ones included, by hand.
 
 ## Install from your computer with Librarian
 

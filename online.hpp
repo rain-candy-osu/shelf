@@ -139,7 +139,7 @@ static std::string downloadShelf(const std::string& version, const std::string& 
 // Asks about a newer release when there is one. True when Shelf was replaced and has to close.
 static bool offerUpdate(PadState& pad, std::string path) {
     NifmInternetConnectionType type;
-    if (!connected(type)) return false;
+    if (!settings[UPDATE_CHECK].value || !connected(type)) return false;
     frame("Main menu");
     at(41, 4); say("Checking for updates...");
     consoleUpdate(NULL);

@@ -29,14 +29,16 @@ static bool runConfig(PadState& pad) {
                 if (askName("FTP password (6 or more characters)", ftpPassword, text) && text.size() >= 6) ftpPassword = text;
                 else if (ftpPassword.size() < 6) { s.value = 0; status = "Password not set: it needs 6 characters."; }
             }
+            if (sel == UPDATE_CHECK && !s.value)
+                s.value = !askYes(pad, "Turn off the update check?", "You will have to get new features and bug fixes", "by hand, and some of those fixes may be critical.");
             applyColor();
         }
 
         frame("Settings");
-        int line = 7, top = sel < 20 ? 0 : LANGUAGE - 20;
-        for (int i = top; i < LANGUAGE && i < top + 24 && line < 40; i++) {
+        int line = 7;  // the last one ends up on row 39, and 40 is the end
+        for (int i = 0; i < LANGUAGE; i++) {
             const Setting& s = settings[i];
-            if (s.section) { if (i != top) line++; at(line++, 3); say("-- " + tr(s.section) + " --"); }
+            if (s.section) { if (i) line++; at(line++, 3); say("-- " + tr(s.section) + " --"); }
             row(line++, "  " + tr(s.label), tr(s.choices[s.value]), i == sel);
         }
         at(41, 4); say(status);

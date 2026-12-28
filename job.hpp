@@ -108,13 +108,15 @@ static void showNotice(PadState& pad, const std::string& message, const std::str
 }
 
 // Yes or no, for anything that cannot be undone.
-static bool askYes(PadState& pad, const std::string& question, const std::string& detail) {
+static bool askYes(PadState& pad, const std::string& question, const std::string& detail, const std::string& more = "") {
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad);
         if (k & (HidNpadButton_B | HidNpadButton_Plus)) break;
         if (k & HidNpadButton_X) return true;
-        box(18, 14, 52, {tr(question), tr(detail), "", tr("X - yes    B - no")});
+        std::vector<std::string> lines = {tr(question), tr(detail), "", tr("X - yes    B - no")};
+        if (!more.empty()) lines.insert(lines.begin() + 2, tr(more));
+        box(18, 14, 52, lines);
         consoleUpdate(NULL);
     }
     return false;
